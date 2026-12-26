@@ -1,7 +1,7 @@
 USE it_support_monitor;
 
 INSERT INTO usuarios (id, nome, usuario, email, senha, perfil, ativo) VALUES
-(1, 'Administrador Demo', 'admin', 'admin@example.test', '$2b$12$3IcgVjZKpMen/wvPtrbwy.qeoSWGHzFPErgmRQZXXQqtBb7pOLhJu', 'admin', 1),
+(1, 'Administrador Demo', 'admin', 'admin@example.test', '$2a$12$J8fX73qwkd3ATNqmMvkUBOsPcxpuHMeJQ2XY6oobjlzYHLB34097K', 'admin', 1),
 (2, 'Usuário Demo', 'usuario', 'usuario@example.test', '$2b$12$AdEYUDDHAbW6sOC6WYorXecYCjeOugE3KStplHdyHPzWfJD8sqDTi', 'user', 1),
 (3, 'Carla Exemplo', 'carla', 'carla@example.test', '$2b$12$tacpaVbtF.omNn6qKsbiluKZTrauWAxZ9U5yazk7nDLBinHwWnqNG', 'user', 1),
 (4, 'Marcos Exemplo', 'marcos', 'marcos@example.test', '$2b$12$tacpaVbtF.omNn6qKsbiluKZTrauWAxZ9U5yazk7nDLBinHwWnqNG', 'user', 1),

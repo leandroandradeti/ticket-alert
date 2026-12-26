@@ -16,6 +16,14 @@
   <ItemGroup>
     <PackageReference Include="MySqlConnector" Version="3.1.0" />
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" PrivateAssets="all" />
+    <EmbeddedResource Include="Dashboard.html" LogicalName="TicketAlert.Dashboard.html" />
   </ItemGroup>
+
+  <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

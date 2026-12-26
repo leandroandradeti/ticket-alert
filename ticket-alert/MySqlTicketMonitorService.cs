@@ -67,6 +67,57 @@ public sealed class MySqlTicketMonitorService : ITicketMonitorSource
         return items.Where(ticket => TicketVisibility.CanView(ticket, userProfile)).ToList();
     }
 
+    public async Task<List<TicketComment>> PollRecentCommentsAsync(IReadOnlyCollection<int> visibleTicketIds)
+    {
+        var ticketIds = visibleTicketIds.Where(id => id > 0).Distinct().ToArray();
+        if (ticketIds.Length == 0)
+        {
+            return new List<TicketComment>();
+        }
+
+        var parameterNames = ticketIds.Select((_, index) => $"@ticketId{index}").ToArray();
+        var sql = $@"
+            SELECT c.id,
+                   c.ocorrencia_id AS ticket_id,
+                   o.titulo,
+                   u.nome AS autor,
+                   c.comentario,
+                   c.data_criacao
+            FROM comentarios c
+            INNER JOIN ocorrencias o ON o.id = c.ocorrencia_id
+            INNER JOIN usuarios u ON u.id = c.usuario_id
+            WHERE c.ocorrencia_id IN ({string.Join(", ", parameterNames)})
+              AND c.data_criacao >= @since
+            ORDER BY c.data_criacao DESC
+            LIMIT @limit;";
+
+        await using var connection = new MySqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new MySqlCommand(sql, connection);
+        for (var index = 0; index < ticketIds.Length; index++)
+        {
+            command.Parameters.AddWithValue(parameterNames[index], ticketIds[index]);
+        }
+
+        command.Parameters.AddWithValue("@since", DateTime.Now.AddDays(-30));
+        command.Parameters.AddWithValue("@limit", 100);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        var comments = new List<TicketComment>();
+        while (await reader.ReadAsync())
+        {
+            comments.Add(new TicketComment(
+                reader.GetInt64("id"),
+                reader.GetInt32("ticket_id"),
+                reader.GetString("titulo"),
+                reader.GetString("autor"),
+                reader.GetString("comentario"),
+                ReadDateTime(reader, "data_criacao") ?? DateTime.Now));
+        }
+
+        return comments;
+    }
+
     public static string BuildQuery(UserProfile? userProfile)
     {
         var sql = @"
@@ -143,3 +194,11 @@ public sealed class MySqlTicketMonitorService : ITicketMonitorSource
         };
     }
 }
+
+public sealed record TicketComment(
+    long Id,
+    int TicketId,
+    string TicketTitle,
+    string Author,
+    string Text,
+    DateTime CreatedAt);

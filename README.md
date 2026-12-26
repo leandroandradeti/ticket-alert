@@ -5,7 +5,7 @@ Aplicativo desktop independente para acompanhar chamados de suporte de TI em um 
 ## Funcionalidades
 
 - Login com senhas verificadas por BCrypt e perfis `admin` e `user`.
-- Dashboard com chamados, filtros por prioridade, pesquisa e detalhes.
+- Dashboard HTML compacto hospedado no WebView2, alimentado pelo backend C#; filtros, estados de leitura e detalhes dos chamados.
 - Visibilidade administrativa ampla; usuários comuns veem chamados que abriram, operam ou têm atribuídos.
 - Identificação de solicitante, operador e responsável.
 - Monitoramento MySQL assíncrono a cada 30 segundos, com primeira leitura silenciosa, notificações de chamados novos e nova tentativa após perda de conexão.
@@ -16,12 +16,13 @@ Aplicativo desktop independente para acompanhar chamados de suporte de TI em um 
 ## Tecnologias e arquitetura
 
 - C# / .NET 10 / Windows Forms.
+- Microsoft Edge WebView2 para hospedar o frontend HTML integrado ao aplicativo WinForms.
 - MySQL local, administrável pelo phpMyAdmin.
 - MySqlConnector para consultas parametrizadas e operações assíncronas.
 - BCrypt.Net-Next para autenticação.
 - xUnit para testes unitários sem depender de um servidor de banco.
 
-`Program.cs` abre a tela de login; `UserProfile` autentica contra `usuarios`; `Form1` apresenta o dashboard e coordena o polling, a bandeja e as notificações; `MySqlTicketMonitorService` consulta os chamados; e `AppConfiguration` lê o `.env` e monta a conexão local.
+`Program.cs` abre a tela de login; `UserProfile` autentica contra `usuarios`; `Form1` hospeda `Dashboard.html` no WebView2 e coordena polling, bandeja e notificações; `MySqlTicketMonitorService` consulta os chamados e os envia ao frontend por uma ponte local; e `AppConfiguration` lê o `.env` e monta a conexão local.
 
 ## Estrutura do repositório
 
@@ -41,6 +42,7 @@ ticket-alert.slnx         Solução .NET
 
 - Windows 10 ou superior.
 - .NET 10 SDK.
+- Microsoft Edge WebView2 Runtime (normalmente instalado junto com o Microsoft Edge).
 - MySQL local (por exemplo, o serviço MySQL do XAMPP/WAMP ou MySQL Server).
 - phpMyAdmin é opcional e serve somente para administrar/importar o banco.
 
@@ -83,7 +85,7 @@ Contas fictícias adicionadas pelo seed:
 
 | Perfil | Usuário | Senha |
 |---|---|---|
-| Administrador | `admin` | `Admin@123` |
+| Administrador | `admin` | `admin` |
 | Usuário comum | `usuario` | `User@123` |
 
 As senhas estão armazenadas no banco como hashes BCrypt. Não reutilize essas credenciais em outros sistemas.

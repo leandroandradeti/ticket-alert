@@ -2,7 +2,12 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Net.Http;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 using Timer = System.Windows.Forms.Timer;
 
 namespace TicketAlert;
@@ -17,6 +22,8 @@ public partial class Form1 : Form
     private readonly string _connectionString;
     private readonly Dictionary<int, TicketStatus> _observedTicketStatuses = new();
     private readonly List<TicketNotification> _notifications = new();
+    private readonly HashSet<long> _observedCommentIds = new();
+    private readonly HashSet<long> _unreadCommentIds = new();
     private bool _hasCompletedInitialPoll;
     private readonly ListView _ticketListView;
     private readonly FlowLayoutPanel _ticketCardsPanel;
@@ -28,6 +35,8 @@ public partial class Form1 : Form
     private readonly Panel _detailPanel;
     private readonly Panel _detailMetricsPanel;
     private readonly Panel _detailTrendPanel;
+    private readonly Panel _headerPanel;
+    private readonly Panel _searchSurface;
     private readonly Label _detailTitle;
     private readonly Label _detailMeta;
     private readonly Label _detailStatusBadge;
@@ -37,22 +46,27 @@ public partial class Form1 : Form
     private readonly Button _settingsButton;
     private readonly Button _menuToggleButton;
     private readonly Button _notificationButton;
+    private readonly Button _clearSearchButton;
     private readonly Panel _menuPanel;
     private readonly Panel _notificationPanel;
     private readonly Button _logoutButton;
     private UiThemeMode _themeMode = UiThemeMode.Light;
     private List<TicketItem> _currentDisplayedTickets = new();
-    private readonly ComboBox _priorityFilter;
+    private List<TicketComment> _currentComments = new();
+    private readonly FlowLayoutPanel _priorityFilter;
+    private readonly List<Button> _priorityFilterButtons = new();
     private readonly Button _refreshButton;
-    private readonly Panel _summaryUpdatedAt;
     private readonly Panel _ticketModalOverlay;
+    private readonly WebView2 _dashboardWebView;
     private UserProfile? _userProfile;
     private bool _darkTheme = false;
+    private bool _dashboardReady;
     private bool _allowApplicationExit;
     private bool _databaseUnavailable;
     private readonly SemaphoreSlim _pollGate = new(1, 1);
     public bool LogoutRequested { get; private set; }
     private DateTime _lastUpdate = DateTime.Now;
+    private string _selectedPriorityFilter = "Todas";
     private readonly Color _bgColor = Color.FromArgb(242, 242, 247);
     private readonly Color _panelColor = Color.White;
     private readonly Color _mutedColor = Color.FromArgb(110, 110, 115);
@@ -69,6 +83,24 @@ public partial class Form1 : Form
             : "Segoe UI";
     }
 
+    private sealed class BufferedPanel : Panel
+    {
+        public BufferedPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+        }
+    }
+
+    private sealed class BufferedFlowLayoutPanel : FlowLayoutPanel
+    {
+        public BufferedFlowLayoutPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+        }
+    }
+
     // Simple design-time implementation to avoid touching databases or network while the designer instantiates the form.
     private sealed class DesignTimeTicketMonitorService : ITicketMonitorSource
     {
@@ -77,6 +109,21 @@ public partial class Form1 : Form
             return Task.FromResult(new List<TicketItem>());
         }
     }
+
+    private sealed record DashboardEventPayload(
+        string Id,
+        int TicketKey,
+        string TicketId,
+        string Type,
+        string Title,
+        string? From,
+        string? To,
+        string Age,
+        bool Unread,
+        string Detail,
+        string? Author,
+        string? Preview,
+        DateTime CreatedAt);
 
     private static Font UiFont(float size, FontStyle style = FontStyle.Regular)
     {
@@ -100,15 +147,6 @@ public partial class Form1 : Form
         control.Paint += (_, eventArgs) =>
         {
             eventArgs.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            for (var shadow = 3; shadow >= 1; shadow--)
-            {
-                using var shadowPath = CreateRoundedPath(
-                    new Rectangle(shadow, shadow, control.Width - shadow * 2 - 1, control.Height - shadow * 2 - 1),
-                    Math.Max(2, radius - shadow));
-                using var shadowPen = new Pen(Color.FromArgb(7 * (4 - shadow), 0, 0, 0), 1F);
-                eventArgs.Graphics.DrawPath(shadowPen, shadowPath);
-            }
-
             using var path = CreateRoundedPath(new Rectangle(0, 0, control.Width - 1, control.Height - 1), radius);
             using var pen = new Pen(borderColor, 1F);
             eventArgs.Graphics.DrawPath(pen, path);
@@ -155,12 +193,12 @@ public partial class Form1 : Form
         }
 
         Text = AppReleaseInfo.DisplayName;
-        ClientSize = new Size(512, 768);
+        ClientSize = new Size(460, 650);
         StartPosition = FormStartPosition.Manual;
         BackColor = _bgColor;
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
-        MinimumSize = new Size(360, 460);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
+        MinimumSize = new Size(420, 560);
         ShowInTaskbar = true;
         Visible = true;
         WindowState = FormWindowState.Normal;
@@ -181,24 +219,23 @@ public partial class Form1 : Form
             BackColor = _bgColor,
             Padding = new Padding(16),
             ColumnCount = 1,
-            RowCount = 5
+            RowCount = 3
         };
         rootPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rootPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
         rootPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 82F));
-        rootPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
-        rootPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 60F));
-        rootPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 86F));
         rootPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        var headerPanel = new Panel
+        _headerPanel = new BufferedPanel
         {
-            Dock = DockStyle.Top,
-            Height = 82,
+            Dock = DockStyle.Fill,
+            Height = 96,
             BackColor = _panelColor,
             BorderStyle = BorderStyle.None,
-            Padding = new Padding(16, 12, 16, 12)
+            Padding = new Padding(12, 8, 12, 8),
+            Margin = new Padding(0, 0, 0, 8)
         };
-        ApplyRoundedSurface(headerPanel, 18, Color.FromArgb(220, 209, 209, 214));
+        ApplyRoundedSurface(_headerPanel, 16, Color.FromArgb(229, 229, 234));
 
         var iconLabel = new Label
         {
@@ -288,58 +325,121 @@ public partial class Form1 : Form
         _settingsButton.MouseUp += (_, _) => _settingsButton.BackColor = Color.FromArgb(66, 66, 70);
         _settingsButton.Click += async (_, _) => await OpenSettingsMenuAsync();
 
-        var brandPanel = new Panel
-        {
-            Dock = DockStyle.Left,
-            Width = 178,
-            BackColor = Color.Transparent
-        };
-        iconLabel.Location = new Point(0, 16);
-        titleLabel.Font = UiFont(15F, FontStyle.Bold);
-        titleLabel.Location = new Point(24, 10);
-        subtitleLabel.Font = UiFont(8.5F);
-        subtitleLabel.Location = new Point(24, 38);
-        brandPanel.Controls.Add(iconLabel);
-        brandPanel.Controls.Add(titleLabel);
-        brandPanel.Controls.Add(subtitleLabel);
-
-        var sessionPanel = new Panel
+        var headerContent = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.Transparent
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
-        _lastUpdateLabel = new Label
+        headerContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        headerContent.RowStyles.Add(new RowStyle(SizeType.Percent, 60F));
+        headerContent.RowStyles.Add(new RowStyle(SizeType.Percent, 40F));
+
+        var headerTop = new TableLayoutPanel
         {
-            Text = "Última atualização: " + DateTime.Now.ToString("HH:mm:ss"),
-            Font = UiFont(9F),
-            ForeColor = _mutedColor,
-            AutoSize = true
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
-        _connectionLabel.Font = UiFont(8F);
-        _connectionLabel.Location = new Point(8, 4);
-        userLabel.Font = UiFont(8F);
-        userLabel.Location = new Point(8, 25);
-        _lastUpdateLabel.Font = UiFont(7.5F);
-        _lastUpdateLabel.Location = new Point(8, 44);
-        sessionPanel.Controls.Add(_connectionLabel);
-        sessionPanel.Controls.Add(userLabel);
-        sessionPanel.Controls.Add(_lastUpdateLabel);
+        headerTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+        headerTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
+
+        var brandPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        brandPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 20F));
+        brandPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        brandPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        iconLabel.Text = "●";
+        iconLabel.Name = "ConnectionIndicator";
+        iconLabel.Font = UiFont(12F, FontStyle.Bold);
+        iconLabel.ForeColor = _successColor;
+        iconLabel.TextAlign = ContentAlignment.MiddleLeft;
+        iconLabel.Dock = DockStyle.Fill;
+
+        var brandTextPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        brandTextPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        brandTextPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 58F));
+        brandTextPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 42F));
+
+        titleLabel.Text = AppReleaseInfo.DisplayName;
+        titleLabel.Font = UiFont(13F, FontStyle.Bold);
+        titleLabel.ForeColor = _textColor;
+        titleLabel.AutoSize = false;
+        titleLabel.AutoEllipsis = true;
+        titleLabel.Dock = DockStyle.Fill;
+        titleLabel.TextAlign = ContentAlignment.MiddleLeft;
+        titleLabel.Margin = new Padding(0);
+
+        subtitleLabel.Text = "Monitoramento de chamados";
+        subtitleLabel.Name = "BrandSubtitle";
+        subtitleLabel.Font = UiFont(8F);
+        subtitleLabel.ForeColor = _mutedColor;
+        subtitleLabel.AutoSize = false;
+        subtitleLabel.Dock = DockStyle.Fill;
+        subtitleLabel.TextAlign = ContentAlignment.MiddleLeft;
+        subtitleLabel.Margin = new Padding(0);
+
+        brandTextPanel.Controls.Add(titleLabel, 0, 0);
+        brandTextPanel.Controls.Add(subtitleLabel, 0, 1);
+        brandPanel.Controls.Add(iconLabel, 0, 0);
+        brandPanel.Controls.Add(brandTextPanel, 1, 0);
+
+        _connectionLabel.Text = "● Conectado";
+        _connectionLabel.Name = "ConnectionLabel";
+        _connectionLabel.Font = UiFont(8F, FontStyle.Bold);
+        _connectionLabel.AutoSize = true;
+        _connectionLabel.Padding = new Padding(7, 4, 7, 4);
+        _connectionLabel.Margin = new Padding(2, 3, 2, 3);
+        ApplyRoundedSurface(_connectionLabel, 11, Color.FromArgb(213, 239, 220));
+
+        userLabel.Text = _userProfile is null ? "Convidado" : _userProfile.Username;
+        userLabel.Name = "UserLabel";
+        userLabel.Font = UiFont(8.5F);
+        userLabel.ForeColor = _mutedColor;
+        userLabel.AutoSize = false;
+        userLabel.Width = 52;
+        userLabel.Height = 28;
+        userLabel.TextAlign = ContentAlignment.MiddleCenter;
+        userLabel.AccessibleName = "Usuário";
+        userLabel.Margin = new Padding(0, 3, 0, 3);
 
         _menuToggleButton = new Button
         {
             Text = "☰",
-            Width = 42,
-            Height = 34,
+            Width = 34,
+            Height = 30,
             BackColor = Color.FromArgb(248, 248, 250),
             ForeColor = _textColor,
             FlatStyle = FlatStyle.Flat,
-            Font = UiFont(15F, FontStyle.Bold),
+            Font = UiFont(13F, FontStyle.Bold),
             Cursor = Cursors.Hand,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(headerPanel.Width - 58, 12)
+            Margin = new Padding(2, 2, 0, 2),
+            AccessibleName = "Abrir menu"
         };
         _menuToggleButton.FlatAppearance.BorderSize = 0;
-        ApplyRoundedSurface(_menuToggleButton, 11, Color.FromArgb(220, 209, 209, 214));
+        ApplyRoundedSurface(_menuToggleButton, 11, Color.FromArgb(229, 229, 234));
 
         _menuPanel = new Panel
         {
@@ -348,7 +448,7 @@ public partial class Form1 : Form
             BackColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(headerPanel.Width - 158, 54),
+            Location = new Point(ClientSize.Width - 158, 92),
             Visible = false,
             Padding = new Padding(8),
             TabStop = true
@@ -374,139 +474,225 @@ public partial class Form1 : Form
         _settingsButton.Dock = DockStyle.Top;
         _settingsButton.Height = 36;
         _settingsButton.Margin = new Padding(0, 0, 0, 4);
-        _refreshButton.Visible = true;
-        _settingsButton.Visible = true;
         _menuPanel.Controls.Add(_logoutButton);
         _menuPanel.Controls.Add(_refreshButton);
         _menuPanel.Controls.Add(_settingsButton);
-        _menuToggleButton.Click += (_, _) =>
-        {
-            _menuPanel.Visible = !_menuPanel.Visible;
-            _menuPanel.BringToFront();
-            _menuToggleButton.Focus();
-        };
 
         _notificationButton = new Button
         {
             Text = "Sino 0",
-            Width = 62,
-            Height = 34,
+            Width = 58,
+            Height = 30,
             BackColor = Color.FromArgb(248, 248, 250),
             ForeColor = _textColor,
             FlatStyle = FlatStyle.Flat,
             Font = UiFont(8F, FontStyle.Bold),
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, 0, 6, 0)
+            Margin = new Padding(2, 2, 0, 2),
+            AccessibleName = "Notificações"
         };
         _notificationButton.FlatAppearance.BorderSize = 0;
-        ApplyRoundedSurface(_notificationButton, 11, Color.FromArgb(220, 209, 209, 214));
+        ApplyRoundedSurface(_notificationButton, 11, Color.FromArgb(229, 229, 234));
         _notificationButton.Click += (_, _) => ToggleNotificationPanel();
 
         var actionsPanel = new FlowLayoutPanel
         {
-            Dock = DockStyle.Right,
-            Width = 116,
+            Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 10, 0, 0)
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
-        actionsPanel.Controls.Add(_notificationButton);
-        _refreshButton.Margin = new Padding(8, 0, 0, 0);
         actionsPanel.Controls.Add(_menuToggleButton);
+        actionsPanel.Controls.Add(_notificationButton);
+        actionsPanel.Controls.Add(_connectionLabel);
+
+        headerTop.Controls.Add(brandPanel, 0, 0);
+        headerTop.Controls.Add(actionsPanel, 1, 0);
 
         _statusLabel = new Label
         {
-            Dock = DockStyle.Top,
-            Height = 30,
+            Name = "StatusLabel",
+            Dock = DockStyle.Fill,
+            Text = "Monitoramento ativo",
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(4, 6, 0, 0),
-            Font = UiFont(9F),
-            ForeColor = _textColor,
-            BackColor = _bgColor
+            AutoEllipsis = true,
+            Font = UiFont(8F),
+            ForeColor = _mutedColor,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
 
-        var summaryPanel = new TableLayoutPanel
+        _lastUpdateLabel = new Label
         {
-            Dock = DockStyle.Top,
-            Height = 60,
-            AutoSize = false,
-            Padding = new Padding(0, 8, 0, 0),
-            ColumnCount = 1,
-            RowCount = 1,
-            BackColor = Color.Transparent
+            Name = "LastUpdateLabel",
+            Dock = DockStyle.Fill,
+            Text = "Atualizado " + DateTime.Now.ToString("HH:mm:ss"),
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+            Font = UiFont(8F),
+            ForeColor = _mutedColor,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
-        summaryPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        summaryPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        _summaryUpdatedAt = CreateSummaryCard("ATUALIZAÇÃO", DateTime.Now.ToString("HH:mm:ss"), "última consulta");
-        _summaryUpdatedAt.Dock = DockStyle.Fill;
-        _summaryUpdatedAt.Height = 52;
-        _summaryUpdatedAt.Margin = new Padding(0, 0, 6, 6);
-        summaryPanel.Controls.Add(_summaryUpdatedAt, 0, 0);
+        var headerInfo = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        headerInfo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
+        headerInfo.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56F));
+        headerInfo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32F));
+        headerInfo.Controls.Add(_statusLabel, 0, 0);
+        headerInfo.Controls.Add(userLabel, 1, 0);
+        headerInfo.Controls.Add(_lastUpdateLabel, 2, 0);
+        headerContent.Controls.Add(headerTop, 0, 0);
+        headerContent.Controls.Add(headerInfo, 0, 1);
+        _headerPanel.Controls.Add(headerContent);
 
         var toolbarPanel = new TableLayoutPanel
         {
-            Dock = DockStyle.Top,
-            Height = 86,
-            BackColor = _bgColor,
+            Dock = DockStyle.Fill,
+            Height = 82,
+            BackColor = Color.Transparent,
             ColumnCount = 1,
             RowCount = 2,
-            Padding = new Padding(0, 10, 0, 4)
+            Padding = new Padding(0, 0, 0, 2),
+            Margin = new Padding(0, 0, 0, 8)
         };
         toolbarPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        toolbarPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
-        toolbarPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+        toolbarPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+        toolbarPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+
+        _searchSurface = new BufferedPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            Padding = new Padding(9, 3, 7, 3),
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        ApplyRoundedSurface(_searchSurface, 12, Color.FromArgb(209, 209, 214));
+
+        var searchIcon = new Label
+        {
+            Text = "⌕",
+            Dock = DockStyle.Left,
+            Width = 26,
+            Font = UiFont(14F),
+            ForeColor = _mutedColor,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(0)
+        };
+
+        _clearSearchButton = new Button
+        {
+            Text = "×",
+            Dock = DockStyle.Right,
+            Width = 24,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.White,
+            ForeColor = _mutedColor,
+            Font = UiFont(13F),
+            Visible = false,
+            Cursor = Cursors.Hand,
+            AccessibleName = "Limpar busca",
+            Margin = new Padding(0)
+        };
+        _clearSearchButton.FlatAppearance.BorderSize = 0;
 
         _searchBox = new TextBox
         {
             Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.None,
+            BackColor = Color.White,
+            ForeColor = _textColor,
             Font = UiFont(9F),
             PlaceholderText = "Pesquisar por ID, título ou usuário...",
-            Margin = new Padding(0, 0, 0, 4)
+            Margin = new Padding(0, 7, 0, 0)
         };
-
-        _searchBox.TextChanged += (_, _) => RefreshTicketListFromCurrentCollection();
-        _searchBox.Enter += (_, _) => _searchBox.BackColor = Color.FromArgb(248, 251, 255);
-        _searchBox.Leave += (_, _) => _searchBox.BackColor = _darkTheme ? Color.FromArgb(58, 58, 60) : Color.White;
-        ApplyRoundedSurface(_searchBox, 11, Color.FromArgb(220, 209, 209, 214));
-
-        var priorityLabel = new Label
+        var searchBox = _searchBox;
+        var clearSearchButton = _clearSearchButton;
+        clearSearchButton.Click += (_, _) => searchBox.Clear();
+        searchBox.TextChanged += (_, _) =>
         {
-            Text = "Prioridade:",
-            Font = UiFont(9F),
-            ForeColor = _textColor,
-            AutoSize = true,
-            Margin = new Padding(0, 7, 8, 0)
+            clearSearchButton.Visible = searchBox.Text.Length > 0;
+            RefreshTicketListFromCurrentCollection();
         };
-
-        _priorityFilter = new ComboBox
+        searchBox.Enter += (_, _) =>
         {
-            Width = 140,
-            Height = 32,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            Font = UiFont(9F),
-            Margin = new Padding(0, 0, 0, 0)
+            _searchSurface.BackColor = Color.FromArgb(250, 252, 255);
+            searchBox.BackColor = _searchSurface.BackColor;
+            clearSearchButton.BackColor = _searchSurface.BackColor;
         };
-        _priorityFilter.Items.Add("Todas");
-        _priorityFilter.Items.Add("Crítica");
-        _priorityFilter.Items.Add("Alta");
-        _priorityFilter.Items.Add("Média");
-        _priorityFilter.Items.Add("Baixa");
-        _priorityFilter.SelectedIndex = 0;
-        _priorityFilter.SelectedIndexChanged += (_, _) => RefreshTicketListFromCurrentCollection();
-        ApplyRoundedSurface(_priorityFilter, 11, Color.FromArgb(220, 209, 209, 214));
+        searchBox.Leave += (_, _) =>
+        {
+            _searchSurface.BackColor = _darkTheme ? Color.FromArgb(58, 58, 60) : Color.White;
+            searchBox.BackColor = _searchSurface.BackColor;
+            clearSearchButton.BackColor = _searchSurface.BackColor;
+        };
 
-        var priorityFilterPanel = new FlowLayoutPanel
+        _searchSurface.Controls.Add(_searchBox);
+        _searchSurface.Controls.Add(_clearSearchButton);
+        _searchSurface.Controls.Add(searchIcon);
+
+        _priorityFilter = new BufferedFlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
+            BackColor = Color.FromArgb(235, 235, 240),
+            Padding = new Padding(3),
+            Margin = new Padding(0),
+            AccessibleName = "Filtrar por prioridade"
         };
-        priorityFilterPanel.Controls.Add(priorityLabel);
-        priorityFilterPanel.Controls.Add(_priorityFilter);
+        ApplyRoundedSurface(_priorityFilter, 12, Color.FromArgb(235, 235, 240));
+
+        foreach (var priority in new[] { "Todas", "Crítica", "Alta", "Média", "Baixa" })
+        {
+            var filterButton = new Button
+            {
+                Text = priority,
+                Tag = priority,
+                Width = priority switch
+                {
+                    "Todas" => 58,
+                    "Crítica" => 62,
+                    "Alta" => 50,
+                    "Média" => 58,
+                    _ => 54
+                },
+                Height = 28,
+                FlatStyle = FlatStyle.Flat,
+                Font = UiFont(8F),
+                ForeColor = _mutedColor,
+                BackColor = _priorityFilter.BackColor,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(1, 0, 1, 0),
+                AccessibleRole = AccessibleRole.RadioButton
+            };
+            filterButton.FlatAppearance.BorderSize = 0;
+            ApplyRoundedSurface(filterButton, 9, Color.FromArgb(0, 0, 0, 0));
+            filterButton.Click += (_, _) =>
+            {
+                _selectedPriorityFilter = (string)filterButton.Tag!;
+                StylePriorityFilterButtons();
+                RefreshTicketListFromCurrentCollection();
+            };
+            _priorityFilterButtons.Add(filterButton);
+            _priorityFilter.Controls.Add(filterButton);
+        }
+        StylePriorityFilterButtons();
+
+        toolbarPanel.Controls.Add(_searchSurface, 0, 0);
+        toolbarPanel.Controls.Add(_priorityFilter, 0, 1);
 
         var gridContainer = new Panel
         {
@@ -542,24 +728,17 @@ public partial class Form1 : Form
         _ticketListView.SelectedIndexChanged += (_, _) => UpdateSelectedTicketDetails();
         _ticketListView.Resize += (_, _) => ConfigureTicketColumns();
 
-        _ticketCardsPanel = new FlowLayoutPanel
+        _ticketCardsPanel = new BufferedFlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoScroll = true,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
-            Padding = new Padding(10),
+            Padding = new Padding(4, 4, 4, 4),
             BackColor = _bgColor,
             Margin = new Padding(0)
         };
         _ticketCardsPanel.Resize += (_, _) => ResizeTicketCards();
-
-        headerPanel.Controls.Add(sessionPanel);
-        headerPanel.Controls.Add(actionsPanel);
-        headerPanel.Controls.Add(brandPanel);
-
-        toolbarPanel.Controls.Add(_searchBox, 0, 0);
-        toolbarPanel.Controls.Add(priorityFilterPanel, 0, 1);
 
         _detailPanel = new Panel
         {
@@ -704,14 +883,20 @@ public partial class Form1 : Form
         contentSplit.Panel1.Controls.Add(_ticketCardsPanel);
         contentSplit.Panel2.Controls.Add(_detailPanel);
 
-        rootPanel.Controls.Add(headerPanel, 0, 0);
-        rootPanel.Controls.Add(_statusLabel, 0, 1);
-        rootPanel.Controls.Add(summaryPanel, 0, 2);
-        rootPanel.Controls.Add(toolbarPanel, 0, 3);
-        rootPanel.Controls.Add(contentSplit, 0, 4);
+        rootPanel.Controls.Add(_headerPanel, 0, 0);
+        rootPanel.Controls.Add(toolbarPanel, 0, 1);
+        rootPanel.Controls.Add(contentSplit, 0, 2);
 
+        _dashboardWebView = new WebView2
+        {
+            Dock = DockStyle.Fill,
+            BackColor = _bgColor
+        };
+        rootPanel.Visible = false;
         Controls.Add(rootPanel);
-        _menuPanel.Location = new Point(ClientSize.Width - _menuPanel.Width - 16, 70);
+        Controls.Add(_dashboardWebView);
+        _dashboardWebView.BringToFront();
+        _menuPanel.Location = new Point(ClientSize.Width - _menuPanel.Width - 16, 96);
         _menuPanel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         Controls.Add(_menuPanel);
         _menuPanel.BringToFront();
@@ -722,7 +907,7 @@ public partial class Form1 : Form
             BackColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(ClientSize.Width - 316, 70),
+            Location = new Point(ClientSize.Width - 316, 96),
             Visible = false,
             Padding = new Padding(12),
             TabStop = true
@@ -730,10 +915,17 @@ public partial class Form1 : Form
         ApplyRoundedSurface(_notificationPanel, 12, Color.FromArgb(220, 209, 209, 214));
         Controls.Add(_notificationPanel);
         _notificationPanel.BringToFront();
+        _menuToggleButton.Click += (_, _) =>
+        {
+            _menuPanel.Visible = !_menuPanel.Visible;
+            _notificationPanel.Visible = false;
+            _menuPanel.BringToFront();
+            _menuToggleButton.Focus();
+        };
         Resize += (_, _) =>
         {
-            _menuPanel.Location = new Point(ClientSize.Width - _menuPanel.Width - 16, 70);
-            _notificationPanel.Location = new Point(ClientSize.Width - _notificationPanel.Width - 16, 70);
+            _menuPanel.Location = new Point(ClientSize.Width - _menuPanel.Width - 16, 96);
+            _notificationPanel.Location = new Point(ClientSize.Width - _notificationPanel.Width - 16, 96);
         };
         RefreshNotificationPanel();
 
@@ -790,6 +982,7 @@ public partial class Form1 : Form
         };
         contentSplit.Resize += (_, _) => configureContentSplit();
         Shown += (_, _) => BeginInvoke(configureContentSplit);
+        Shown += async (_, _) => await InitializeDashboardAsync();
 
         _notifyIcon = new NotifyIcon(components ?? new Container())
         {
@@ -823,6 +1016,258 @@ public partial class Form1 : Form
         return resolvedPath is null
             ? AppConfiguration.Empty()
             : AppConfiguration.LoadFromFile(resolvedPath);
+    }
+
+    private async Task InitializeDashboardAsync()
+    {
+        try
+        {
+            await _dashboardWebView.EnsureCoreWebView2Async();
+
+            var core = _dashboardWebView.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.WebMessageReceived += HandleDashboardMessage;
+            core.NavigationCompleted += (_, eventArgs) =>
+            {
+                if (!eventArgs.IsSuccess)
+                {
+                    MessageBox.Show(
+                        this,
+                        $"Falha ao carregar o dashboard ({eventArgs.WebErrorStatus}).",
+                        AppReleaseInfo.DisplayName,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
+            };
+            _dashboardWebView.NavigateToString(LoadDashboardHtml());
+        }
+        catch (WebView2RuntimeNotFoundException ex)
+        {
+            MessageBox.Show(
+                this,
+                $"O runtime do WebView2 não está instalado.\n\n{ex.Message}",
+                AppReleaseInfo.DisplayName,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+        catch (COMException ex)
+        {
+            MessageBox.Show(
+                this,
+                $"Não foi possível inicializar o WebView2.\n\n{ex.Message}",
+                AppReleaseInfo.DisplayName,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MessageBox.Show(
+                this,
+                $"Não foi possível carregar o dashboard.\n\n{ex.Message}",
+                AppReleaseInfo.DisplayName,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+    }
+
+    private static string LoadDashboardHtml()
+    {
+        using var stream = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("TicketAlert.Dashboard.html")
+            ?? throw new InvalidOperationException("O recurso HTML do dashboard não foi encontrado.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    private void HandleDashboardMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs eventArgs)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(eventArgs.WebMessageAsJson);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("type", out var typeNode) || typeNode.ValueKind != JsonValueKind.String)
+            {
+                Console.WriteLine("[ticket-alert] Dashboard sent a message without a valid type.");
+                return;
+            }
+
+            switch (typeNode.GetString())
+            {
+                case "ready":
+                    _dashboardReady = true;
+                    UpdateDashboard();
+                    break;
+                case "refresh":
+                    _ = PollAndNotifyAsync();
+                    break;
+                case "markAllRead":
+                    _notifications.Clear();
+                    _unreadCommentIds.Clear();
+                    _notificationButton.Text = "Sino 0";
+                    RefreshNotificationPanel();
+                    UpdateDashboard();
+                    break;
+                case "markRead":
+                    if (TryGetDashboardTicketKey(root, out var readTicketKey))
+                    {
+                        _notifications.RemoveAll(notification => notification.TicketId == readTicketKey);
+                        foreach (var comment in _currentComments.Where(comment => comment.TicketId == readTicketKey))
+                        {
+                            _unreadCommentIds.Remove(comment.Id);
+                        }
+
+                        _notificationButton.Text = $"Sino {_notifications.Count}";
+                        RefreshNotificationPanel();
+                        UpdateDashboard();
+                    }
+                    break;
+                case "openTicket":
+                    if (TryGetDashboardTicketKey(root, out var ticketId))
+                    {
+                        var ticket = _currentDisplayedTickets.FirstOrDefault(item => item.Id == ticketId);
+                        if (ticket is null)
+                        {
+                            Console.WriteLine($"[ticket-alert] Dashboard requested unavailable ticket {ticketId}.");
+                            break;
+                        }
+
+                        var detailForm = new TicketDetailForm(ticket, _userProfile);
+                        BeginInvoke(new Action(() =>
+                        {
+                            using (detailForm)
+                            {
+                                detailForm.ShowDialog(this);
+                            }
+                        }));
+                    }
+                    break;
+                default:
+                    Console.WriteLine($"[ticket-alert] Dashboard sent unsupported message '{typeNode.GetString()}'.");
+                    break;
+            }
+        }
+        catch (JsonException ex)
+        {
+            Console.WriteLine($"[ticket-alert] Dashboard sent invalid JSON: {ex.Message}");
+        }
+    }
+
+    private static bool TryGetDashboardTicketKey(JsonElement root, out int ticketId)
+    {
+        if (root.TryGetProperty("ticketKey", out var ticketIdNode) && ticketIdNode.TryGetInt32(out ticketId))
+        {
+            return true;
+        }
+
+        ticketId = 0;
+        Console.WriteLine("[ticket-alert] Dashboard message contained an invalid ticket id.");
+        return false;
+    }
+
+    private void UpdateDashboard(string? error = null)
+    {
+        if (!_dashboardReady || IsDisposed || _dashboardWebView.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+
+        var events = _currentDisplayedTickets
+            .Select(ticket => new DashboardEventPayload(
+                $"ticket-{ticket.Id}",
+                ticket.Id,
+                $"#{ticket.Id}",
+                "status",
+                ticket.Title,
+                null,
+                GetDashboardStatusText(ticket.Status),
+                FormatDashboardAge(ticket.OpenedAt),
+                _notifications.Any(notification => notification.TicketId == ticket.Id),
+                ticket.Description,
+                null,
+                null,
+                ticket.OpenedAt))
+            .Concat(_currentComments.Select(comment => new DashboardEventPayload(
+                $"comment-{comment.Id}",
+                comment.TicketId,
+                $"#{comment.TicketId}",
+                "reply",
+                comment.TicketTitle,
+                null,
+                null,
+                FormatDashboardAge(comment.CreatedAt),
+                _unreadCommentIds.Contains(comment.Id),
+                comment.Text,
+                comment.Author,
+                $"{comment.Author}: {comment.Text}",
+                comment.CreatedAt)))
+            .OrderByDescending(item => item.CreatedAt)
+            .Select(item => new
+            {
+                id = item.Id,
+                ticketKey = item.TicketKey,
+                ticketId = item.TicketId,
+                type = item.Type,
+                title = item.Title,
+                from = item.From,
+                to = item.To,
+                age = item.Age,
+                unread = item.Unread,
+                detail = item.Detail,
+                author = item.Author,
+                preview = item.Preview
+            });
+
+        var payload = new
+        {
+            type = "tickets",
+            events,
+            lastSync = DateTime.Now.ToString("HH:mm"),
+            connected = !_databaseUnavailable,
+            error
+        };
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+    }
+
+    private static string GetDashboardStatusText(TicketStatus status)
+    {
+        return status switch
+        {
+            TicketStatus.Open => "Em andamento",
+            TicketStatus.Pending => "Aguardando",
+            TicketStatus.Resolved => "Resolvido",
+            TicketStatus.Closed => "Fechado",
+            _ => "Na fila"
+        };
+    }
+
+    private static string FormatDashboardAge(DateTime openedAt)
+    {
+        if (openedAt == DateTime.MinValue)
+        {
+            return "data não informada";
+        }
+
+        var age = DateTime.Now - openedAt;
+        if (age.TotalMinutes < 1)
+        {
+            return "agora";
+        }
+
+        if (age.TotalHours < 1)
+        {
+            return $"há {Math.Max(1, (int)age.TotalMinutes)} min";
+        }
+
+        if (age.TotalDays < 1)
+        {
+            return $"há {Math.Max(1, (int)age.TotalHours)} h";
+        }
+
+        return $"há {(int)age.TotalDays} d";
     }
 
     private Task<UserProfile?> AuthenticateCurrentUserAsync()
@@ -1107,51 +1552,6 @@ public partial class Form1 : Form
             .ToList();
     }
 
-    private static Panel CreateSummaryCard(string title, string value, string note)
-    {
-        var card = new Panel
-        {
-            Width = 260,
-            Height = 52,
-            BackColor = Color.White,
-            BorderStyle = BorderStyle.None,
-            Padding = new Padding(10)
-        };
-        ApplyRoundedSurface(card, 16, Color.FromArgb(220, 209, 209, 214));
-
-        var titleLabel = new Label
-        {
-            Text = title,
-            Font = UiFont(7F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(110, 110, 115),
-            AutoSize = true,
-            Location = new Point(8, 6)
-        };
-
-        var valueLabel = new Label
-        {
-            Text = value,
-            Font = UiFont(14F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(28, 28, 30),
-            AutoSize = true,
-            Location = new Point(8, 22)
-        };
-
-        var noteLabel = new Label
-        {
-            Text = note,
-            Font = UiFont(7F),
-            ForeColor = Color.FromArgb(110, 110, 115),
-            AutoSize = true,
-            Location = new Point(78, 27)
-        };
-
-        card.Controls.Add(titleLabel);
-        card.Controls.Add(valueLabel);
-        card.Controls.Add(noteLabel);
-        return card;
-    }
-
     private void ConfigureTicketColumns()
     {
         if (_ticketListView.Columns.Count < 7 || _ticketListView.ClientSize.Width <= 0)
@@ -1261,20 +1661,18 @@ public partial class Form1 : Form
             .SelectMany(ticket => new[] { ticket.OperatorId, ticket.OpenedById, ticket.ResponsibleId }));
         RefreshTicketListFromCurrentCollection();
 
-        var permissionScope = _userProfile?.Role == UserRole.Admin
+        var statusScope = _userProfile?.Role == UserRole.Admin
             ? "todos os usuários"
             : $"usuário {_userProfile?.Username ?? "não autenticado"}";
-
-        _statusLabel.Text = $"Monitoramento ativo | Visão: {permissionScope}";
-
-        _summaryUpdatedAt.Controls[1].Text = DateTime.Now.ToString("HH:mm:ss");
-        _lastUpdateLabel.Text = "Última atualização: " + DateTime.Now.ToString("HH:mm:ss");
+        _statusLabel.Text = $"Monitoramento ativo · {statusScope}";
+        _lastUpdateLabel.Text = "Atualizado " + DateTime.Now.ToString("HH:mm:ss");
+        UpdateDashboard();
     }
 
     private void RefreshTicketListFromCurrentCollection()
     {
         var query = _searchBox.Text.Trim();
-        var selectedPriority = _priorityFilter.SelectedItem?.ToString() ?? "Todas";
+        var selectedPriority = _selectedPriorityFilter;
 
         var filtered = _currentDisplayedTickets
             .Where(ticket =>
@@ -1347,22 +1745,56 @@ public partial class Form1 : Form
 
         _ticketCardsPanel.ResumeLayout(true);
         ResizeTicketCards();
+        _ticketCardsPanel.AutoScrollPosition = Point.Empty;
     }
 
     private void ResizeTicketCards()
     {
-        var cardWidth = Math.Max(300, _ticketCardsPanel.ClientSize.Width - _ticketCardsPanel.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 4);
+        if (_ticketCardsPanel.ClientSize.Width <= 0)
+        {
+            return;
+        }
+
+        var cardWidth = Math.Max(
+            280,
+            _ticketCardsPanel.ClientSize.Width
+            - _ticketCardsPanel.Padding.Horizontal
+            - SystemInformation.VerticalScrollBarWidth
+            - 4);
         foreach (Control card in _ticketCardsPanel.Controls)
         {
             card.Width = cardWidth;
-            if (card.Controls.Count > 4)
+            var labels = card.Controls.OfType<Label>().ToDictionary(label => label.Name);
+            if (labels.TryGetValue("TicketTitle", out var title))
             {
-                card.Controls[1].Width = Math.Max(140, cardWidth - 72);
-                card.Controls[4].Width = Math.Max(120, cardWidth - 234);
-                if (card.Controls.Count > 5)
-                {
-                    card.Controls[5].Location = new Point(cardWidth - 30, 14);
-                }
+                title.SetBounds(12, 25, Math.Max(140, cardWidth - 58), 24);
+            }
+
+            if (labels.TryGetValue("TicketAge", out var age))
+            {
+                age.SetBounds(Math.Max(12, cardWidth - 150), 7, 132, 18);
+            }
+
+            if (labels.TryGetValue("StatusBadge", out var statusBadge))
+            {
+                statusBadge.Location = new Point(12, 53);
+            }
+
+            if (labels.TryGetValue("PriorityBadge", out var priorityBadge))
+            {
+                priorityBadge.Location = new Point(
+                    labels.TryGetValue("StatusBadge", out statusBadge) ? statusBadge.Right + 7 : 80,
+                    53);
+            }
+
+            if (labels.TryGetValue("TicketMeta", out var meta))
+            {
+                meta.SetBounds(12, 80, Math.Max(140, cardWidth - 48), 18);
+            }
+
+            if (labels.TryGetValue("TicketChevron", out var chevron))
+            {
+                chevron.SetBounds(cardWidth - 30, 37, 20, 26);
             }
         }
     }
@@ -1370,75 +1802,120 @@ public partial class Form1 : Form
     private Panel CreateTicketCard(TicketItem ticket)
     {
         var cardBackground = _darkTheme ? Color.FromArgb(44, 44, 46) : Color.White;
-        var card = new Panel
+        var card = new BufferedPanel
         {
-            Height = 104,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(12),
+            Height = 100,
+            Margin = new Padding(0, 0, 0, 6),
             BackColor = cardBackground,
             BorderStyle = BorderStyle.None,
             Cursor = Cursors.Hand,
             Tag = ticket.Id
         };
-        ApplyRoundedSurface(card, 16, Color.FromArgb(220, 209, 209, 214));
+        ApplyRoundedSurface(card, 14, Color.FromArgb(229, 229, 234));
 
         var idLabel = new Label
         {
+            Name = "TicketId",
             Text = $"#{ticket.Id}",
             AutoSize = true,
-            Font = UiFont(8.5F),
+            Font = new Font(UiFontFamily, 8F, FontStyle.Bold),
             ForeColor = _mutedColor,
-            Location = new Point(12, 11)
+            Location = new Point(12, 7)
+        };
+
+        var ageLabel = new Label
+        {
+            Name = "TicketAge",
+            Text = ticket.OpenedAt == DateTime.MinValue ? "data não informada" : ticket.OpenedAt.ToString("dd/MM HH:mm"),
+            AutoEllipsis = true,
+            AutoSize = false,
+            Font = UiFont(8F),
+            ForeColor = _mutedColor,
+            TextAlign = ContentAlignment.MiddleRight,
+            Location = new Point(0, 7),
+            Size = new Size(132, 18)
         };
 
         var titleLabel = new Label
         {
+            Name = "TicketTitle",
             Text = ticket.Title,
             AutoEllipsis = true,
             AutoSize = false,
-            Font = UiFont(10F, FontStyle.Bold),
+            Font = UiFont(9.5F, FontStyle.Bold),
             ForeColor = _textColor,
-            Location = new Point(52, 9),
-            Height = 42,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Location = new Point(12, 25),
+            Height = 24
         };
 
-        var statusBadge = CreateBadge(GetStatusText(ticket.Status), GetStatusColor(ticket.Status), Color.White);
-        statusBadge.Location = new Point(12, 66);
+        var statusBadge = CreateTicketBadge(
+            "StatusBadge",
+            GetStatusText(ticket.Status),
+            GetStatusColor(ticket.Status));
+        statusBadge.Location = new Point(12, 53);
 
-        var priorityBadge = CreateBadge(GetPriorityText(ticket.Priority), GetPriorityColor(ticket.Priority), Color.White);
-        priorityBadge.Location = new Point(108, 66);
+        var priorityBadge = CreateTicketBadge(
+            "PriorityBadge",
+            GetPriorityText(ticket.Priority),
+            GetPriorityColor(ticket.Priority));
+        priorityBadge.Location = new Point(statusBadge.Right + 7, 53);
 
         var metaLabel = new Label
         {
-            Text = $"Responsável: {FormatUserLabel(ticket.ResponsibleId, _userDisplayNames)}  |  {FormatOpenedAt(ticket.OpenedAt)}",
+            Name = "TicketMeta",
+            Text = $"Responsável: {FormatUserLabel(ticket.ResponsibleId, _userDisplayNames)}",
             AutoEllipsis = true,
             AutoSize = false,
-            Font = UiFont(8.5F),
+            Font = UiFont(8F),
             ForeColor = _mutedColor,
-            Location = new Point(220, 70),
-            Height = 20,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Location = new Point(12, 80),
+            Height = 18
         };
 
         var chevronLabel = new Label
         {
-            Text = ">",
-            AutoSize = true,
-            Font = UiFont(17F),
+            Name = "TicketChevron",
+            Text = "›",
+            AutoSize = false,
+            Font = UiFont(18F),
             ForeColor = _mutedColor,
-            Location = new Point(388, 12),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right
+            TextAlign = ContentAlignment.MiddleCenter,
+            Location = new Point(0, 37),
+            Size = new Size(20, 26)
         };
 
         card.Controls.Add(idLabel);
+        card.Controls.Add(ageLabel);
         card.Controls.Add(titleLabel);
         card.Controls.Add(statusBadge);
         card.Controls.Add(priorityBadge);
         card.Controls.Add(metaLabel);
         card.Controls.Add(chevronLabel);
+        card.AccessibleDescription = $"{ticket.Title}. {GetStatusText(ticket.Status)}. {GetPriorityText(ticket.Priority)}.";
         AddCardClickHandler(card, ticket.Id);
         return card;
+    }
+
+    private Label CreateTicketBadge(string name, string text, Color accent)
+    {
+        var background = _darkTheme ? Color.FromArgb(44, 44, 46) : Color.White;
+        var badge = new Label
+        {
+            Name = name,
+            Text = text,
+            AutoSize = true,
+            Padding = new Padding(8, 3, 8, 3),
+            BackColor = BlendColor(accent, background, _darkTheme ? 0.22 : 0.12),
+            ForeColor = _darkTheme
+                ? BlendColor(accent, Color.White, 0.28)
+                : BlendColor(accent, Color.FromArgb(28, 28, 30), 0.18),
+            Font = UiFont(8F, FontStyle.Bold),
+            BorderStyle = BorderStyle.None,
+            Margin = new Padding(0),
+            Tag = accent
+        };
+        ApplyRoundedSurface(badge, 10, Color.FromArgb(0, 0, 0, 0));
+        return badge;
     }
 
     private static string FormatOpenedAt(DateTime openedAt)
@@ -1962,6 +2439,7 @@ public partial class Form1 : Form
     {
         var isDark = darkMode || _themeMode == UiThemeMode.Hyper;
         var isHyper = _themeMode == UiThemeMode.Hyper;
+        _darkTheme = isDark;
 
         var background = isDark ? (isHyper ? Color.FromArgb(8, 10, 22) : Color.FromArgb(28, 28, 30)) : Color.FromArgb(242, 242, 247);
         var panel = isDark ? (isHyper ? Color.FromArgb(20, 26, 39) : Color.FromArgb(44, 44, 46)) : Color.White;
@@ -1972,23 +2450,23 @@ public partial class Form1 : Form
         var input = isDark ? (isHyper ? Color.FromArgb(15, 23, 42) : Color.FromArgb(15, 23, 42)) : Color.White;
 
         BackColor = background;
-        _statusLabel.ForeColor = text;
-        _statusLabel.BackColor = background;
+        _ticketCardsPanel.BackColor = background;
 
-        var rootPanel = Controls.OfType<Panel>().FirstOrDefault();
-        if (rootPanel is not null)
+        var rootLayout = Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+        if (rootLayout is not null)
         {
-            rootPanel.BackColor = background;
+            rootLayout.BackColor = background;
         }
 
+        _searchSurface.BackColor = input;
         _searchBox.BackColor = input;
         _searchBox.ForeColor = text;
         _searchBox.BorderStyle = BorderStyle.None;
-        _searchBox.Font = new Font("Segoe UI", 9F);
-
-        _priorityFilter.BackColor = input;
-        _priorityFilter.ForeColor = text;
-        _priorityFilter.FlatStyle = FlatStyle.Flat;
+        _searchBox.Font = UiFont(9F);
+        _clearSearchButton.BackColor = input;
+        _clearSearchButton.ForeColor = muted;
+        _priorityFilter.BackColor = isDark ? Color.FromArgb(58, 58, 60) : Color.FromArgb(235, 235, 240);
+        StylePriorityFilterButtons();
 
         _ticketListView.BackColor = panel;
         _ticketListView.ForeColor = text;
@@ -2023,41 +2501,35 @@ public partial class Form1 : Form
             }
         }
 
-        _summaryUpdatedAt.BackColor = panel;
-        foreach (var card in new[] { _summaryUpdatedAt })
-        {
-            var title = card.Controls[0] as Label;
-            var value = card.Controls[1] as Label;
-            var note = card.Controls[2] as Label;
-            title!.ForeColor = muted;
-            value!.ForeColor = text;
-            note!.ForeColor = muted;
-            card.BorderStyle = BorderStyle.None;
-            card.BackColor = panel;
-        }
-
         _refreshButton.BackColor = _primaryColor;
         _refreshButton.ForeColor = Color.White;
         _refreshButton.FlatAppearance.BorderSize = 0;
         SetButtonStyle(_detailActionButton, isDark ? (isHyper ? Color.FromArgb(96, 165, 250) : Color.FromArgb(59, 130, 246)) : Color.FromArgb(37, 99, 235), Color.White, isDark ? (isHyper ? Color.FromArgb(59, 130, 246) : Color.FromArgb(29, 78, 216)) : Color.FromArgb(30, 64, 175));
 
-        var headerPanel = rootPanel?.Controls.OfType<Panel>().FirstOrDefault(panelControl => panelControl.Height == 82);
-        if (headerPanel is not null)
+        _headerPanel.BackColor = panel;
+        _headerPanel.ForeColor = text;
+        _statusLabel.ForeColor = muted;
+        _lastUpdateLabel.ForeColor = muted;
+        foreach (var label in GetDescendantControls(_headerPanel).OfType<Label>())
         {
-            headerPanel.BackColor = panel;
-            headerPanel.BorderStyle = BorderStyle.None;
-            headerPanel.ForeColor = text;
-            foreach (var label in GetDescendantControls(headerPanel).OfType<Label>())
+            if (label == _connectionLabel)
             {
-                label.ForeColor = label == _connectionLabel ? _successColor : text;
+                continue;
             }
-        }
 
-        var toolbar = rootPanel?.Controls.OfType<Panel>().FirstOrDefault(panelControl => panelControl.Height == 86);
-        if (toolbar is not null)
-        {
-            toolbar.BackColor = background;
+            label.ForeColor = label.Name switch
+            {
+                "ConnectionIndicator" => _successColor,
+                "BrandSubtitle" or "UserLabel" => muted,
+                "StatusLabel" or "LastUpdateLabel" => muted,
+                _ => text
+            };
         }
+        _connectionLabel.ForeColor = _databaseUnavailable ? _dangerColor : _successColor;
+        _connectionLabel.BackColor = isDark
+            ? (_databaseUnavailable ? Color.FromArgb(74, 35, 35) : Color.FromArgb(35, 72, 48))
+            : (_databaseUnavailable ? Color.FromArgb(255, 235, 235) : Color.FromArgb(232, 247, 236));
+        _searchSurface.Invalidate();
 
         _detailDescription.BorderStyle = BorderStyle.None;
         StyleTicketListItems();
@@ -2074,22 +2546,52 @@ public partial class Form1 : Form
         foreach (Control card in _ticketCardsPanel.Controls)
         {
             card.BackColor = cardColor;
-            if (card is Panel cardPanel)
-            {
-                cardPanel.BorderStyle = BorderStyle.None;
-            }
             foreach (var label in GetDescendantControls(card).OfType<Label>())
             {
-                if (label == card.Controls[2] || label == card.Controls[3])
+                if (label.Name == "StatusBadge" || label.Name == "PriorityBadge")
                 {
+                    var accent = label.Tag is Color color ? color : _primaryColor;
+                    label.BackColor = BlendColor(accent, cardColor, _darkTheme ? 0.22 : 0.12);
+                    label.ForeColor = _darkTheme
+                        ? BlendColor(accent, Color.White, 0.28)
+                        : BlendColor(accent, Color.FromArgb(28, 28, 30), 0.18);
                     continue;
                 }
 
-                label.ForeColor = label == card.Controls[0] || label == card.Controls[4]
+                label.ForeColor = label.Name is "TicketId" or "TicketAge" or "TicketMeta" or "TicketChevron"
                     ? mutedColor
                     : textColor;
             }
         }
+    }
+
+    private void StylePriorityFilterButtons()
+    {
+        var trackColor = _darkTheme ? Color.FromArgb(58, 58, 60) : Color.FromArgb(235, 235, 240);
+        var selectedColor = _darkTheme ? Color.FromArgb(78, 78, 82) : Color.White;
+        _priorityFilter.BackColor = trackColor;
+
+        foreach (var button in _priorityFilterButtons)
+        {
+            var isSelected = string.Equals(
+                button.Tag as string,
+                _selectedPriorityFilter,
+                StringComparison.Ordinal);
+            button.BackColor = isSelected ? selectedColor : trackColor;
+            button.ForeColor = isSelected
+                ? (_darkTheme ? Color.FromArgb(10, 132, 255) : Color.FromArgb(0, 98, 204))
+                : (_darkTheme ? Color.FromArgb(174, 174, 178) : Color.FromArgb(99, 99, 102));
+            button.AccessibleDescription = isSelected ? "Selecionado" : null;
+        }
+    }
+
+    private static Color BlendColor(Color color, Color background, double backgroundWeight)
+    {
+        var colorWeight = 1d - backgroundWeight;
+        return Color.FromArgb(
+            (int)Math.Round(color.R * colorWeight + background.R * backgroundWeight),
+            (int)Math.Round(color.G * colorWeight + background.G * backgroundWeight),
+            (int)Math.Round(color.B * colorWeight + background.B * backgroundWeight));
     }
 
     private static IEnumerable<Control> GetDescendantControls(Control parent)
@@ -2282,6 +2784,7 @@ public partial class Form1 : Form
 
         _notificationButton.Text = $"Sino {_notifications.Count}";
         RefreshNotificationPanel();
+        UpdateDashboard();
     }
 
     private void ShowTicketBalloon(TicketItem ticket, TicketActionInfo actionInfo)
@@ -2290,6 +2793,16 @@ public partial class Form1 : Form
         _notifyIcon.BalloonTipTitle = actionInfo.Label;
         _notifyIcon.BalloonTipText = $"#{ticket.Id} - {ticket.Title}\n{actionInfo.Reason}";
         _notifyIcon.ShowBalloonTip(priority is TicketPriorityLevel.High or TicketPriorityLevel.Critical ? 7000 : 5000);
+    }
+
+    private void SetConnectionIndicator(bool connected)
+    {
+        _databaseUnavailable = !connected;
+        _connectionLabel.Text = connected ? "● Conectado" : "● Offline";
+        _connectionLabel.ForeColor = connected ? _successColor : _dangerColor;
+        _connectionLabel.BackColor = _darkTheme
+            ? (connected ? Color.FromArgb(35, 72, 48) : Color.FromArgb(74, 35, 35))
+            : (connected ? Color.FromArgb(232, 247, 236) : Color.FromArgb(255, 235, 235));
     }
 
     private async Task PollAndNotifyAsync()
@@ -2310,7 +2823,7 @@ public partial class Form1 : Form
 
             var tickets = await _ticketMonitorService.PollAsync(_userProfile);
             var connectionRecovered = _databaseUnavailable;
-            _databaseUnavailable = false;
+            SetConnectionIndicator(connected: true);
             var openTickets = FilterOpenTickets(tickets);
             RefreshTicketList(openTickets);
             if (connectionRecovered)
@@ -2339,11 +2852,12 @@ public partial class Form1 : Form
             _statusLabel.Text = DatabaseErrorMessages.Describe(ex);
             if (!_databaseUnavailable)
             {
-                _databaseUnavailable = true;
                 _notifyIcon.BalloonTipTitle = "Falha de conexão";
                 _notifyIcon.BalloonTipText = DatabaseErrorMessages.Describe(ex);
                 _notifyIcon.ShowBalloonTip(6000);
             }
+            SetConnectionIndicator(connected: false);
+            UpdateDashboard(DatabaseErrorMessages.Describe(ex));
         }
         finally
         {

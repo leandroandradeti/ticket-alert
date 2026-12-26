@@ -110,8 +110,11 @@ public class TicketAlertTests
     public void UserProfile_DemoSeedHashesMatchDocumentedPasswords()
     {
         Assert.True(UserProfile.IsPasswordValid(
+            "admin",
+            "$2a$12$J8fX73qwkd3ATNqmMvkUBOsPcxpuHMeJQ2XY6oobjlzYHLB34097K"));
+        Assert.False(UserProfile.IsPasswordValid(
             "Admin@123",
-            "$2b$12$3IcgVjZKpMen/wvPtrbwy.qeoSWGHzFPErgmRQZXXQqtBb7pOLhJu"));
+            "$2a$12$J8fX73qwkd3ATNqmMvkUBOsPcxpuHMeJQ2XY6oobjlzYHLB34097K"));
         Assert.True(UserProfile.IsPasswordValid(
             "User@123",
             "$2b$12$AdEYUDDHAbW6sOC6WYorXecYCjeOugE3KStplHdyHPzWfJD8sqDTi"));
