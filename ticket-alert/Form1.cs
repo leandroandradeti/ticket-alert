@@ -95,9 +95,9 @@ public sealed class Form1 : Form
         Text = AppReleaseInfo.DisplayName;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.None;
-        MinimumSize = new Size(760, 540);
-        ClientSize = new Size(1440, 920);
-        WindowState = FormWindowState.Maximized;
+        MinimumSize = new Size(452, 520);
+        ClientSize = new Size(452, 520);
+        WindowState = FormWindowState.Normal;
         BackColor = Color.FromArgb(245, 247, 251);
         ShowInTaskbar = true;
         KeyPreview = true;
@@ -854,9 +854,10 @@ public sealed class Form1 : Form
     {
         _dashboardOpen = false;
         TopMost = false;
-        MinimumSize = new Size(760, 540);
+        WindowState = FormWindowState.Normal;
+        MinimumSize = new Size(452, 520);
+        ClientSize = new Size(452, 520);
         ShowInTaskbar = true;
-        WindowState = FormWindowState.Maximized;
         SendWindowState();
     }
 

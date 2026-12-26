@@ -6,12 +6,16 @@
 | --- | --- |
 | <img src="docs/github-public/monitor-preview-light.png" alt="Monitor de chamados no tema claro" width="280"> | <img src="docs/github-public/monitor-preview-dark.png" alt="Monitor de chamados no tema escuro" width="280"> |
 
+| Tela de login | Painel completo |
+| --- | --- |
+| <img src="docs/github-public/login-preview.png" alt="Tela de login do IT Support Monitor" width="420"> | <img src="docs/github-public/dashboard-preview.png" alt="Painel completo do IT Support Monitor" width="420"> |
+
 Aplicativo desktop independente para acompanhar chamados de suporte de TI em um banco MySQL local. O projeto mantém o nome técnico `ticket-alert` e sua implementação WinForms; os dados e contas incluídos são fictícios e destinados somente a demonstração.
 
 ## Funcionalidades
 
 - Login com senhas verificadas por BCrypt e perfis `admin` e `user`.
-- Interface desktop completa em HTML, CSS e JavaScript no WebView2, com login, dashboard, filtros, detalhes, atividade, notificações e configurações.
+- Interface desktop completa em HTML, CSS e JavaScript no WebView2, com login, dashboard, filtros, detalhes, central de notificações e configurações.
 - Após o login, abre um monitor compacto com atualizações recentes, filtros por todos/status/respostas, indicadores de não lidas e ação para marcar tudo como lido.
 - O monitor compacto usa a mesma identidade visual, com abas, lista recente e marcação de leitura; o botão de expansão abre o painel completo sem encerrar a sessão.
 - Janela sem bordas com controles e área de arraste próprios; o botão de fechar mantém o comportamento de ocultar na bandeja.

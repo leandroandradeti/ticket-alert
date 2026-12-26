@@ -24,8 +24,7 @@
     "connectionDot", "connectionText", "lastSync", "ticketList", "emptyState",
     "resultCount", "metricTotal", "metricOpen", "metricPending", "metricCritical",
     "sideOpenCount", "sidePendingCount", "sideCriticalCount", "navTicketCount",
-    "navUnreadCount", "statusAllCount", "searchInput", "clearSearch", "activityList",
-    "activityEmpty", "activityFooterText", "notificationCount", "notificationList",
+    "navUnreadCount", "statusAllCount", "searchInput", "clearSearch", "notificationCount", "notificationList",
     "notificationEmpty", "notificationDrawer", "drawerBackdrop", "drawerSubtitle",
     "ticketDialog", "ticketDialogTitle", "ticketDialogBody", "settingsDialog",
     "startupToggle", "settingsVersion", "updateStatus", "updateNotes", "installUpdate",
@@ -166,50 +165,28 @@
   }
 
   function renderActivity() {
-    const events = state.events.slice(0, 35);
     const unread = state.events.filter(event => event.unread).length;
-    elements.activityList.innerHTML = events.map(event => `
-      <button class="activity-item ${event.unread ? "unread" : ""}" type="button" data-event-id="${escapeHtml(event.id)}">
-        <span class="activity-dot"></span>
-        <span class="activity-item-body">
-          <span class="activity-meta"><span>#${Number(event.ticketKey)}</span><span>${escapeHtml(event.age)}</span></span>
-          <span class="activity-title">${escapeHtml(event.title)}</span>
-          <span class="activity-copy">${escapeHtml(event.preview || event.detail || event.to || "Atualização do chamado.")}</span>
-          <span class="activity-type">${event.type === "reply" ? "Nova resposta" : "Atualização de status"}</span>
-        </span>
-      </button>`).join("");
-    elements.activityEmpty.classList.toggle("hidden", events.length > 0);
-    elements.activityList.classList.toggle("hidden", events.length === 0);
     elements.navUnreadCount.textContent = unread;
-    elements.activityFooterText.textContent = unread === 0 ? "Tudo em dia" : `${unread} atualização(ões) não lida(s)`;
-    elements.activityList.querySelectorAll("[data-event-id]").forEach(item => {
-      item.addEventListener("click", () => {
-        const event = state.events.find(candidate => candidate.id === item.dataset.eventId);
-        if (event) {
-          markTicketRead(event.ticketKey);
-          openTicket(event.ticketKey);
-        }
-      });
-    });
     renderNotifications();
   }
 
   function renderNotifications() {
-    const unreadEvents = state.events.filter(event => event.unread).slice(0, 30);
-    elements.notificationCount.textContent = unreadEvents.length;
-    elements.notificationCount.classList.toggle("zero", unreadEvents.length === 0);
-    elements.drawerSubtitle.textContent = unreadEvents.length
-      ? `${unreadEvents.length} atualização(ões) não lida(s)`
+    const unreadCount = state.events.filter(event => event.unread).length;
+    const events = state.events.slice(0, 30);
+    elements.notificationCount.textContent = unreadCount;
+    elements.notificationCount.classList.toggle("zero", unreadCount === 0);
+    elements.drawerSubtitle.textContent = unreadCount
+      ? `${unreadCount} atualização(ões) não lida(s)`
       : "Atualizações dos seus chamados";
-    elements.notificationList.innerHTML = unreadEvents.map(event => `
-      <button class="drawer-item unread" type="button" data-ticket-key="${Number(event.ticketKey)}">
+    elements.notificationList.innerHTML = events.map(event => `
+      <button class="drawer-item ${event.unread ? "unread" : ""}" type="button" data-ticket-key="${Number(event.ticketKey)}">
         <span class="activity-meta"><span>${event.type === "reply" ? "Nova resposta" : "Mudança no chamado"}</span><span>${escapeHtml(event.age)}</span></span>
         <strong>#${Number(event.ticketKey)} · ${escapeHtml(event.title)}</strong>
         <p>${escapeHtml(event.preview || event.detail || event.to || "Uma atualização requer sua atenção.")}</p>
       </button>`).join("");
-    elements.notificationEmpty.classList.toggle("hidden", unreadEvents.length > 0);
-    elements.notificationList.classList.toggle("hidden", unreadEvents.length === 0);
-    document.getElementById("markAllRead").disabled = unreadEvents.length === 0;
+    elements.notificationEmpty.classList.toggle("hidden", events.length > 0);
+    elements.notificationList.classList.toggle("hidden", events.length === 0);
+    document.getElementById("drawerMarkAll").disabled = unreadCount === 0;
     elements.notificationList.querySelectorAll("[data-ticket-key]").forEach(item => {
       item.addEventListener("click", () => {
         const ticketKey = Number(item.dataset.ticketKey);
@@ -573,7 +550,6 @@
   document.getElementById("notificationButton").addEventListener("click", openNotificationDrawer);
   document.getElementById("closeNotifications").addEventListener("click", closeNotificationDrawer);
   elements.drawerBackdrop.addEventListener("click", closeNotificationDrawer);
-  document.getElementById("markAllRead").addEventListener("click", markAllRead);
   document.getElementById("drawerMarkAll").addEventListener("click", markAllRead);
   document.getElementById("settingsButton").addEventListener("click", openSettings);
   document.getElementById("settingsThemeButton").addEventListener("click", () => applyTheme(state.theme === "dark" ? "light" : "dark"));
