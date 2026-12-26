@@ -53,7 +53,11 @@ public sealed class Form1 : Form
     private bool _initialPollCompleted;
     private bool _databaseUnavailable;
     private bool _allowApplicationExit;
+    private bool _dashboardOpen;
+    private bool _monitorAlwaysOnTop;
     private string? _lastReportedWindowState;
+    private bool? _lastReportedDashboardOpen;
+    private bool? _lastReportedAlwaysOnTop;
 
     private sealed record SessionPayload(int UserId, string Username, string? DisplayName, string Role);
 
@@ -97,6 +101,7 @@ public sealed class Form1 : Form
         BackColor = Color.FromArgb(245, 247, 251);
         ShowInTaskbar = true;
         KeyPreview = true;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
 
         _configuration = LoadConfiguration();
         try
@@ -254,6 +259,7 @@ public sealed class Form1 : Form
                     SendWindowState();
                     if (_userProfile is not null)
                     {
+                        ShowMonitorWindow();
                         SendSession();
                         Respond(requestId, true, new { ready = true });
                         await PollAndNotifyAsync();
@@ -267,6 +273,16 @@ public sealed class Form1 : Form
                 case "logout":
                     Logout();
                     Respond(requestId, true, new { loggedOut = true });
+                    break;
+                case "dashboard-open":
+                    EnsureAuthenticated();
+                    ShowDashboardWindow();
+                    Respond(requestId, true, new { dashboardOpen = true });
+                    break;
+                case "monitor-open":
+                    EnsureAuthenticated();
+                    ShowMonitorWindow();
+                    Respond(requestId, true, new { dashboardOpen = false });
                     break;
                 case "refresh":
                     EnsureAuthenticated();
@@ -290,6 +306,7 @@ public sealed class Form1 : Form
                     Respond(requestId, true, new
                     {
                         startupEnabled = AppStartupManager.IsEnabled(),
+                        alwaysOnTop = _monitorAlwaysOnTop,
                         version = AppReleaseInfo.CurrentVersion
                     });
                     break;
@@ -313,9 +330,16 @@ public sealed class Form1 : Form
                         : FormWindowState.Maximized;
                     Respond(requestId, true, new { maximized = WindowState == FormWindowState.Maximized });
                     break;
+                case "window-topmost-toggle":
+                    EnsureAuthenticated();
+                    _monitorAlwaysOnTop = !_monitorAlwaysOnTop;
+                    TopMost = _monitorAlwaysOnTop && !_dashboardOpen;
+                    SendWindowState();
+                    Respond(requestId, true, new { alwaysOnTop = _monitorAlwaysOnTop });
+                    break;
                 case "window-close":
                     Close();
-                    Respond(requestId, true, new { hidden = true });
+                    Respond(requestId, true, new { hidden = !Visible, dashboardClosed = !_dashboardOpen });
                     break;
                 case "window-drag":
                     BeginWindowDrag();
@@ -391,6 +415,7 @@ public sealed class Form1 : Form
         _userProfile = authenticatedUser;
         _ticketMonitorService = new MySqlTicketMonitorService(_connectionString);
         ResetSessionState();
+        ShowMonitorWindow();
         _pollTimer.Start();
         Respond(requestId, true, new { user = CreateSessionPayload() });
         SendSession();
@@ -403,6 +428,7 @@ public sealed class Form1 : Form
         _userProfile = null;
         _ticketMonitorService = null;
         ResetSessionState();
+        ShowLoginWindow();
         SendMessage(new { type = "session", user = (SessionPayload?)null });
         UpdateDashboard();
     }
@@ -780,16 +806,58 @@ public sealed class Form1 : Form
             FormWindowState.Minimized => "minimized",
             _ => "normal"
         };
-        if (state == _lastReportedWindowState)
+        if (state == _lastReportedWindowState
+            && _dashboardOpen == _lastReportedDashboardOpen
+            && _monitorAlwaysOnTop == _lastReportedAlwaysOnTop)
         {
             return;
         }
         _lastReportedWindowState = state;
+        _lastReportedDashboardOpen = _dashboardOpen;
+        _lastReportedAlwaysOnTop = _monitorAlwaysOnTop;
         SendMessage(new
         {
             type = "window-state",
-            state
+            state,
+            dashboardOpen = _dashboardOpen,
+            alwaysOnTop = _monitorAlwaysOnTop
         });
+    }
+
+    private void ShowMonitorWindow()
+    {
+        _dashboardOpen = false;
+        TopMost = false;
+        WindowState = FormWindowState.Normal;
+        MinimumSize = new Size(374, 504);
+        Size = new Size(374, 504);
+        var workingArea = Screen.FromControl(this).WorkingArea;
+        Location = new Point(
+            Math.Max(workingArea.Left, workingArea.Right - Width - 18),
+            Math.Max(workingArea.Top, workingArea.Bottom - Height - 18));
+        TopMost = _monitorAlwaysOnTop;
+        ShowInTaskbar = true;
+        SendWindowState();
+    }
+
+    private void ShowDashboardWindow()
+    {
+        _dashboardOpen = true;
+        TopMost = false;
+        MinimumSize = new Size(760, 540);
+        ShowInTaskbar = true;
+        WindowState = FormWindowState.Maximized;
+        SendWindowState();
+    }
+
+    private void ShowLoginWindow()
+    {
+        _dashboardOpen = false;
+        TopMost = false;
+        MinimumSize = new Size(760, 540);
+        ShowInTaskbar = true;
+        WindowState = FormWindowState.Maximized;
+        SendWindowState();
     }
 
     private void HandleFormClosing(object? sender, FormClosingEventArgs eventArgs)
@@ -800,6 +868,12 @@ public sealed class Form1 : Form
         }
 
         eventArgs.Cancel = true;
+        if (_dashboardOpen && _userProfile is not null)
+        {
+            ShowMonitorWindow();
+            return;
+        }
+
         ShowInTaskbar = false;
         Hide();
     }
@@ -812,6 +886,17 @@ public sealed class Form1 : Form
         }
         ShowInTaskbar = true;
         Show();
+        if (_userProfile is not null)
+        {
+            if (_dashboardOpen)
+            {
+                ShowDashboardWindow();
+            }
+            else
+            {
+                ShowMonitorWindow();
+            }
+        }
         BringToFront();
         Activate();
     }

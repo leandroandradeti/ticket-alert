@@ -9,7 +9,7 @@
 </head>
 <body>
   <div class="app-frame">
-    <header class="window-bar">
+    <header class="window-bar" id="windowBar">
       <div class="brand" data-drag-region>
         <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
         <span class="brand-name">IT Support <strong>Monitor</strong></span>
@@ -72,6 +72,42 @@
       </section>
     </main>
 
+    <main class="monitor-view hidden" id="monitorView" aria-label="Monitor de chamados">
+      <section class="monitor-heading" id="monitorHeading" data-drag-region>
+        <div class="monitor-title">
+          <span class="live-dot offline" id="monitorConnectionDot"></span>
+          <h1>Monitor de Chamados</h1>
+          <time id="monitorTime">--:--</time>
+        </div>
+        <div class="monitor-actions">
+          <button class="icon-button monitor-icon-button" id="monitorRefreshButton" type="button" aria-label="Atualizar chamados" title="Atualizar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"/></svg>
+          </button>
+          <button class="icon-button monitor-icon-button monitor-expand-button" id="monitorDashboardButton" type="button" aria-label="Voltar ao dashboard" title="Voltar ao dashboard">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M10 20H4v-6M4 20l8-8"/></svg>
+          </button>
+          <button class="icon-button monitor-icon-button" id="monitorMinimizeButton" type="button" aria-label="Minimizar monitor" title="Minimizar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+        </div>
+      </section>
+      <div class="monitor-tabs" id="monitorFilters" role="tablist" aria-label="Filtrar atualizações">
+        <button class="monitor-tab selected" type="button" role="tab" aria-selected="true" data-monitor-filter="all">Todos <span id="monitorAllCount">0</span></button>
+        <button class="monitor-tab" type="button" role="tab" aria-selected="false" data-monitor-filter="status">Status</button>
+        <button class="monitor-tab" type="button" role="tab" aria-selected="false" data-monitor-filter="reply">Respostas</button>
+      </div>
+      <div class="monitor-feed" id="monitorFeed" aria-live="polite"></div>
+      <div class="monitor-empty hidden" id="monitorEmpty">
+        <div class="empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg></div>
+        <h2>Nenhuma atualização</h2>
+        <p>Os chamados recentes aparecerão aqui.</p>
+      </div>
+      <footer class="monitor-footer">
+        <span class="monitor-unread-count" id="monitorUnreadCount">Tudo lido</span>
+        <button class="monitor-mark-read" id="monitorMarkAllRead" type="button">Marcar tudo como lido</button>
+      </footer>
+    </main>
+
     <div class="workspace hidden" id="workspace">
       <aside class="sidebar">
         <div class="sidebar-section-label">ESPAÇO DE TRABALHO</div>
@@ -108,6 +144,10 @@
             <p id="pageSubtitle">Acompanhe o que precisa da sua atenção.</p>
           </div>
           <div class="heading-actions">
+            <button class="button button-secondary" id="returnToMonitorButton" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v6M4 4l7 7M14 20h6v-6m0 6-7-7"/></svg>
+              Voltar ao monitor
+            </button>
             <span class="sync-label">Atualizado <strong id="lastSync">--:--</strong></span>
             <button class="button button-secondary" id="refreshButton" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"/></svg>

@@ -68,6 +68,9 @@ body.dark {
   --shadow-md: 0 18px 55px rgba(0, 0, 0, .38);
 }
 
+body.dark .monitor-item-status.open { background: #442f20; color: #ffa861; }
+body.dark .monitor-item-status.pending { background: #343434; color: #bcbcbc; }
+
 .app-frame { display: flex; width: 100%; height: 100%; min-width: 360px; flex-direction: column; background: var(--page); }
 .window-bar {
   position: relative;
@@ -141,6 +144,47 @@ body.dark {
 .button-arrow { font-size: 18px; line-height: 1; }
 .login-security { display: flex; align-items: center; gap: 8px; margin-top: 21px; color: var(--ink-muted); font-size: 9px; }
 .login-security span { color: var(--green); font-size: 8px; }
+
+.monitor-view { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; background: var(--page); }
+.monitor-heading { display: flex; min-height: 66px; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px 8px 18px; border-bottom: 1px solid var(--line); background: var(--surface); user-select: none; }
+.monitor-title { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: center; column-gap: 8px; min-width: 0; }
+.monitor-title .live-dot { grid-row: 1 / span 2; width: 8px; height: 8px; }
+.monitor-title h1 { overflow: hidden; margin: 0; font-size: 14px; letter-spacing: -.15px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-title time { grid-column: 2; color: var(--ink-muted); font-size: 9px; }
+.monitor-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; }
+.monitor-icon-button { width: 29px; height: 29px; border: 0; border-radius: 8px; background: transparent; }
+.monitor-icon-button:hover { background: var(--surface-hover); }
+.monitor-tabs { display: flex; align-items: center; justify-content: center; gap: 18px; min-height: 44px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.monitor-tab { position: relative; display: inline-flex; height: 44px; align-items: center; gap: 6px; padding: 0 2px; border: 0; background: transparent; color: var(--ink-muted); font-size: 10px; cursor: pointer; }
+.monitor-tab::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 2px 2px 0 0; background: transparent; content: ""; }
+.monitor-tab:hover,.monitor-tab.selected { color: var(--accent); }
+.monitor-tab.selected { font-weight: 680; }
+.monitor-tab.selected::after { background: var(--accent); }
+.monitor-tab span { display: grid; min-width: 17px; height: 16px; place-items: center; padding: 0 4px; border-radius: 5px; background: var(--surface-hover); color: var(--ink-muted); font-size: 8px; }
+.monitor-feed { display: grid; min-height: 0; flex: 1; align-content: start; gap: 8px; overflow: auto; padding: 8px 10px; background: var(--page); scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+.monitor-item { display: grid; grid-template-columns: minmax(0, 1fr) 17px; align-items: center; gap: 8px; min-height: 93px; padding: 12px 17px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: background .15s ease; }
+.monitor-item:hover { background: var(--surface-hover); }
+.monitor-item.unread { background: color-mix(in srgb, var(--accent-soft) 32%, var(--surface)); }
+.monitor-item-body { display: grid; min-width: 0; gap: 4px; }
+.monitor-item-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.monitor-item-id { color: var(--ink-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
+.monitor-item-body strong { overflow: hidden; font-size: 11px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-item-status { width: fit-content; max-width: 100%; padding: 2px 6px; overflow: hidden; border-radius: 4px; background: var(--surface-hover); color: var(--ink-soft); font-size: 8px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-item-status.open { background: #fff0df; color: #d16f20; }
+.monitor-item-status.pending { background: #eeeeee; color: #686868; }
+.monitor-item-status.reply { background: var(--violet-soft); color: var(--violet); }
+.monitor-item-age { color: var(--ink-muted); font-size: 8px; white-space: nowrap; }
+.monitor-item-chevron { display: grid; width: 17px; height: 17px; place-items: center; color: var(--ink-muted); }
+.monitor-item-chevron svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.monitor-empty { display: flex; min-height: 100px; flex: 1; flex-direction: column; align-items: center; justify-content: center; color: var(--ink-muted); text-align: center; }
+.monitor-empty .empty-icon { width: 38px; height: 38px; margin-bottom: 8px; }
+.monitor-empty h2 { margin: 0 0 5px; color: var(--ink-soft); font-size: 11px; }
+.monitor-empty p { margin: 0; font-size: 9px; }
+.monitor-footer { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding: 0 18px; border-top: 1px solid var(--line); background: var(--surface); }
+.monitor-unread-count { color: var(--ink-muted); font-size: 9px; }
+.monitor-mark-read { padding: 6px 0; border: 0; background: transparent; color: var(--accent); font-size: 9px; font-weight: 650; cursor: pointer; }
+.monitor-mark-read:hover:not(:disabled) { background: var(--accent-soft); }
+.monitor-mark-read:disabled { color: var(--ink-muted); cursor: default; }
 
 .workspace { display: grid; flex: 1; min-height: 0; grid-template-columns: 220px minmax(380px, 1fr) 300px; overflow: hidden; }
 .sidebar { display: flex; min-height: 0; flex-direction: column; padding: 28px 15px 16px; border-right: 1px solid var(--line); background: var(--surface); }
@@ -335,6 +379,12 @@ body.dark .badge-status-open { background: #253451; color: #a6bbff; } body.dark 
   .window-bar { padding-left: 12px; }
   .brand-version,.theme-toggle { display: none; }
   .window-button { width: 38px; }
+  .monitor-heading { padding-right: 10px; padding-left: 14px; }
+  .monitor-title h1 { font-size: 13px; }
+  .monitor-actions { gap: 2px; }
+  .monitor-icon-button { width: 29px; height: 29px; }
+  .monitor-tabs { padding-right: 14px; padding-left: 14px; }
+  .monitor-item { padding-right: 14px; padding-left: 14px; }
   .page-heading { align-items: start; flex-direction: column; }
   .heading-actions { width: 100%; flex-wrap: wrap; }
   .sync-label { margin-right: auto; }

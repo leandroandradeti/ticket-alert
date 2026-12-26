@@ -12,6 +12,8 @@ Aplicativo desktop independente para acompanhar chamados de suporte de TI em um 
 
 - Login com senhas verificadas por BCrypt e perfis `admin` e `user`.
 - Interface desktop completa em HTML, CSS e JavaScript no WebView2, com login, dashboard, filtros, detalhes, atividade, notificações e configurações.
+- Após o login, abre um monitor compacto com atualizações recentes, filtros por todos/status/respostas, indicadores de não lidas e ação para marcar tudo como lido.
+- O monitor compacto usa a mesma identidade visual, com abas, lista recente e marcação de leitura; o botão de expansão abre o painel completo sem encerrar a sessão.
 - Janela sem bordas com controles e área de arraste próprios; o botão de fechar mantém o comportamento de ocultar na bandeja.
 - Visibilidade administrativa ampla; usuários comuns veem chamados que abriram, operam ou têm atribuídos.
 - Identificação de solicitante, operador e responsável.
@@ -29,7 +31,7 @@ Aplicativo desktop independente para acompanhar chamados de suporte de TI em um 
 - BCrypt.Net-Next para autenticação.
 - xUnit para testes unitários sem depender de um servidor de banco.
 
-`Program.cs` abre `Form1`, um host WinForms sem controles visuais além do WebView2. A SPA em `wwwroot/` exibe login e áreas do monitor; uma ponte local envia comandos ao C# para autenticação, consulta de dados, preferências, atualizações e operações da janela. `UserProfile`, `MySqlTicketMonitorService` e os demais serviços mantêm as regras de autenticação, visibilidade, polling e notificações. A bandeja do Windows é mantida somente para restaurar ou receber alertas enquanto a janela está oculta.
+`Program.cs` abre `Form1`, um host WinForms sem controles visuais além do WebView2. Após a autenticação, a SPA em `wwwroot/` mostra primeiro o monitor compacto e permite alternar para o painel completo sem encerrar a sessão. Uma ponte local envia comandos ao C# para autenticação, consulta de dados, preferências, atualizações e operações da janela. `UserProfile`, `MySqlTicketMonitorService` e os demais serviços mantêm as regras de autenticação, visibilidade, polling e notificações. A bandeja do Windows restaura a janela, enquanto o polling segue ativo quando ela está oculta.
 
 ## Estrutura do repositório
 

@@ -8,6 +8,8 @@
     events: [],
     priority: "all",
     status: "all",
+    monitorFilter: "all",
+    dashboardOpen: false,
     search: "",
     theme: "light",
     connected: false,
@@ -15,8 +17,10 @@
   };
   const pending = new Map();
   const elements = Object.fromEntries([
-    "loginView", "workspace", "loginForm", "username", "password", "rememberUser",
+    "windowBar", "loginView", "monitorView", "workspace", "loginForm", "username", "password", "rememberUser",
     "rememberPassword", "loginMessage", "loginSubmit", "togglePassword", "appVersion",
+    "monitorConnectionDot", "monitorTime", "monitorUnreadCount", "monitorAllCount",
+    "monitorFeed", "monitorEmpty", "monitorMarkAllRead", "monitorHeading",
     "connectionDot", "connectionText", "lastSync", "ticketList", "emptyState",
     "resultCount", "metricTotal", "metricOpen", "metricPending", "metricCritical",
     "sideOpenCount", "sidePendingCount", "sideCriticalCount", "navTicketCount",
@@ -226,7 +230,53 @@
     renderSummary();
     renderTickets();
     renderActivity();
+    renderMonitor();
     if (message.error) showToast(message.error, "error");
+  }
+
+  function renderMonitor() {
+    const unread = state.events.filter(event => event.unread).length;
+    elements.monitorConnectionDot.classList.toggle("offline", !state.connected);
+    elements.monitorTime.textContent = elements.lastSync.textContent;
+    elements.monitorUnreadCount.textContent = unread === 0 ? "Tudo lido" : `${unread} não lida(s)`;
+    elements.monitorAllCount.textContent = state.events.length;
+    elements.monitorMarkAllRead.disabled = unread === 0;
+
+    const visibleEvents = state.events
+      .filter(event => state.monitorFilter === "all" || event.type === state.monitorFilter)
+      .slice(0, 30);
+    elements.monitorFeed.innerHTML = visibleEvents.map(event => `
+      <button class="monitor-item ${event.unread ? "unread" : ""}" type="button" data-monitor-event-id="${escapeHtml(event.id)}">
+        <span class="monitor-item-body">
+          <span class="monitor-item-topline">
+            <span class="monitor-item-id">#${Number(event.ticketKey)}</span>
+            <span class="monitor-item-age">${escapeHtml(event.age)}</span>
+          </span>
+          <strong>${escapeHtml(event.title)}</strong>
+          <span class="monitor-item-status ${monitorStatusClass(event)}">
+            ${escapeHtml(event.type === "reply" ? "Nova resposta" : event.to || "Atualização de status")}
+          </span>
+        </span>
+        <span class="monitor-item-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
+      </button>`).join("");
+    elements.monitorEmpty.classList.toggle("hidden", visibleEvents.length > 0);
+    elements.monitorFeed.classList.toggle("hidden", visibleEvents.length === 0);
+    elements.monitorFeed.querySelectorAll("[data-monitor-event-id]").forEach(item => {
+      item.addEventListener("click", () => {
+        const event = state.events.find(candidate => candidate.id === item.dataset.monitorEventId);
+        if (!event) return;
+        markTicketRead(event.ticketKey);
+        openTicket(event.ticketKey);
+      });
+    });
+  }
+
+  function monitorStatusClass(event) {
+    if (event.type === "reply") return "reply";
+    const status = String(event.to ?? "").toLocaleLowerCase("pt-BR");
+    if (status.includes("aguard")) return "pending";
+    if (status.includes("andamento") || status.includes("aberto")) return "open";
+    return "status";
   }
 
   async function openTicket(ticketId) {
@@ -274,12 +324,14 @@
       if (Number(event.ticketKey) === Number(ticketKey)) event.unread = false;
     });
     renderActivity();
+    renderMonitor();
     request("read-ticket", { ticketKey: Number(ticketKey) }).catch(error => showToast(error.message, "error"));
   }
 
   function markAllRead() {
     state.events.forEach(event => { event.unread = false; });
     renderActivity();
+    renderMonitor();
     request("read-all").catch(error => showToast(error.message, "error"));
   }
 
@@ -355,6 +407,12 @@
       const maximized = message.state === "maximized";
       elements.maximizeButton.setAttribute("aria-label", maximized ? "Restaurar" : "Maximizar");
       elements.maximizeButton.title = maximized ? "Restaurar" : "Maximizar";
+      if (state.user && typeof message.dashboardOpen === "boolean") {
+        state.dashboardOpen = message.dashboardOpen;
+        elements.monitorView.classList.toggle("hidden", state.dashboardOpen);
+        elements.workspace.classList.toggle("hidden", !state.dashboardOpen);
+        elements.maximizeButton.classList.toggle("hidden", !state.dashboardOpen);
+      }
       return;
     }
 
@@ -362,10 +420,19 @@
   }
 
   function setSession(user) {
+    const wasAuthenticated = Boolean(state.user);
     state.user = user ?? null;
     elements.loginView.classList.toggle("hidden", Boolean(user));
-    elements.workspace.classList.toggle("hidden", !user);
+    elements.windowBar.classList.toggle("hidden", Boolean(user) && !state.dashboardOpen);
+    elements.monitorView.classList.toggle("hidden", !user || state.dashboardOpen);
+    elements.workspace.classList.toggle("hidden", !user || !state.dashboardOpen);
+    elements.maximizeButton.classList.toggle("hidden", Boolean(user) && !state.dashboardOpen);
     if (!user) {
+      state.dashboardOpen = false;
+      elements.monitorView.classList.add("hidden");
+      elements.workspace.classList.add("hidden");
+      elements.windowBar.classList.remove("hidden");
+      elements.maximizeButton.classList.remove("hidden");
       state.tickets = [];
       state.events = [];
       renderDashboard({ tickets: [], events: [], connected: false });
@@ -383,6 +450,32 @@
       : "Acompanhe seus chamados e atualizações.";
     elements.password.value = "";
     setLoginMessage("");
+    if (!wasAuthenticated) {
+      state.dashboardOpen = false;
+      elements.monitorView.classList.remove("hidden");
+      elements.workspace.classList.add("hidden");
+      elements.windowBar.classList.add("hidden");
+      elements.maximizeButton.classList.add("hidden");
+      request("monitor-open").catch(error => showToast(error.message, "error"));
+    }
+  }
+
+  function openDashboard() {
+    state.dashboardOpen = true;
+    elements.monitorView.classList.add("hidden");
+    elements.workspace.classList.remove("hidden");
+    elements.windowBar.classList.remove("hidden");
+    elements.maximizeButton.classList.remove("hidden");
+    request("dashboard-open").catch(error => showToast(error.message, "error"));
+  }
+
+  function returnToMonitor() {
+    state.dashboardOpen = false;
+    elements.workspace.classList.add("hidden");
+    elements.monitorView.classList.remove("hidden");
+    elements.windowBar.classList.add("hidden");
+    elements.maximizeButton.classList.add("hidden");
+    request("monitor-open").catch(error => showToast(error.message, "error"));
   }
 
   function escapeHtml(value) {
@@ -427,6 +520,26 @@
 
   document.getElementById("refreshButton").addEventListener("click", () => {
     request("refresh").catch(error => showToast(error.message, "error"));
+  });
+  document.getElementById("monitorRefreshButton").addEventListener("click", () => {
+    request("refresh").catch(error => showToast(error.message, "error"));
+  });
+  document.getElementById("monitorDashboardButton").addEventListener("click", openDashboard);
+  document.getElementById("returnToMonitorButton").addEventListener("click", returnToMonitor);
+  document.getElementById("monitorFilters").addEventListener("click", event => {
+    const button = event.target.closest("[data-monitor-filter]");
+    if (!button) return;
+    state.monitorFilter = button.dataset.monitorFilter;
+    document.querySelectorAll("[data-monitor-filter]").forEach(tab => {
+      const selected = tab === button;
+      tab.classList.toggle("selected", selected);
+      tab.setAttribute("aria-selected", String(selected));
+    });
+    renderMonitor();
+  });
+  elements.monitorMarkAllRead.addEventListener("click", markAllRead);
+  document.getElementById("monitorMinimizeButton").addEventListener("click", () => {
+    request("window-minimize").catch(error => showToast(error.message, "error"));
   });
   document.getElementById("emptyRefreshButton").addEventListener("click", () => {
     request("refresh").catch(error => showToast(error.message, "error"));
@@ -535,6 +648,11 @@
   titleBar.addEventListener("dblclick", event => {
     if (!event.target.closest("button")) {
       request("window-maximize").catch(error => showToast(error.message, "error"));
+    }
+  });
+  elements.monitorHeading.addEventListener("pointerdown", event => {
+    if (event.button === 0 && !event.target.closest("button")) {
+      request("window-drag").catch(error => showToast(error.message, "error"));
     }
   });
 
