@@ -6,38 +6,14 @@ static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
-
         try
         {
-            var logoutRequested = true;
-            while (logoutRequested)
-            {
-                logoutRequested = false;
-                using var loginForm = new LoginForm();
-                if (loginForm.ShowDialog() != DialogResult.OK || loginForm.AuthenticatedUser is null)
-                {
-                    return;
-                }
-
-                using var mainForm = new Form1(loginForm.AuthenticatedUser, loginForm.ConnectionString)
-                {
-                    Visible = true,
-                    ShowInTaskbar = true,
-                    WindowState = FormWindowState.Normal
-                };
-
-                mainForm.Show();
-                Application.Run(mainForm);
-                logoutRequested = mainForm.LogoutRequested;
-            }
+            Application.Run(new Form1());
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            MessageBox.Show(
-                $"Erro ao iniciar o {AppReleaseInfo.DisplayName}.\n\n{ex.Message}\n\nDetalhes:\n{ex}",
-                AppReleaseInfo.DisplayName,
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            AppLog.Write(exception);
+            Environment.ExitCode = 1;
         }
     }
 }

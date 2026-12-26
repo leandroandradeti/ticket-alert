@@ -10,7 +10,7 @@
             "request": "launch",
             "preLaunchTask": "build",
             // Se tiver alterado as estruturas de destino, certifique-se de atualizar o caminho do programa.
-            "program": "${workspaceFolder}/ticket-alert/bin/Debug/net10.0-windows/ticket-alert.dll",
+            "program": "${workspaceFolder}/ticket-alert/bin/Debug/net11.0-windows/ticket-alert.dll",
             "args": [],
             "cwd": "${workspaceFolder}/ticket-alert",
             // Para obter mais informações sobre o campo \"console\", confira https://aka.ms/VSCode-CS-LaunchJson-Console

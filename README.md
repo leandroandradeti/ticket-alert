@@ -1,11 +1,18 @@
 # IT Support Monitor
 
+## Prévia da interface
+
+| Tema claro | Tema escuro |
+| --- | --- |
+| <img src="docs/github-public/monitor-preview-light.png" alt="Monitor de chamados no tema claro" width="280"> | <img src="docs/github-public/monitor-preview-dark.png" alt="Monitor de chamados no tema escuro" width="280"> |
+
 Aplicativo desktop independente para acompanhar chamados de suporte de TI em um banco MySQL local. O projeto mantém o nome técnico `ticket-alert` e sua implementação WinForms; os dados e contas incluídos são fictícios e destinados somente a demonstração.
 
 ## Funcionalidades
 
 - Login com senhas verificadas por BCrypt e perfis `admin` e `user`.
-- Dashboard HTML compacto hospedado no WebView2, alimentado pelo backend C#; filtros, estados de leitura e detalhes dos chamados.
+- Interface desktop completa em HTML, CSS e JavaScript no WebView2, com login, dashboard, filtros, detalhes, atividade, notificações e configurações.
+- Janela sem bordas com controles e área de arraste próprios; o botão de fechar mantém o comportamento de ocultar na bandeja.
 - Visibilidade administrativa ampla; usuários comuns veem chamados que abriram, operam ou têm atribuídos.
 - Identificação de solicitante, operador e responsável.
 - Monitoramento MySQL assíncrono a cada 30 segundos, com primeira leitura silenciosa, notificações de chamados novos e nova tentativa após perda de conexão.
@@ -15,19 +22,20 @@ Aplicativo desktop independente para acompanhar chamados de suporte de TI em um 
 
 ## Tecnologias e arquitetura
 
-- C# / .NET 10 / Windows Forms.
+- C# / .NET 11 / Windows Forms.
 - Microsoft Edge WebView2 para hospedar o frontend HTML integrado ao aplicativo WinForms.
 - MySQL local, administrável pelo phpMyAdmin.
 - MySqlConnector para consultas parametrizadas e operações assíncronas.
 - BCrypt.Net-Next para autenticação.
 - xUnit para testes unitários sem depender de um servidor de banco.
 
-`Program.cs` abre a tela de login; `UserProfile` autentica contra `usuarios`; `Form1` hospeda `Dashboard.html` no WebView2 e coordena polling, bandeja e notificações; `MySqlTicketMonitorService` consulta os chamados e os envia ao frontend por uma ponte local; e `AppConfiguration` lê o `.env` e monta a conexão local.
+`Program.cs` abre `Form1`, um host WinForms sem controles visuais além do WebView2. A SPA em `wwwroot/` exibe login e áreas do monitor; uma ponte local envia comandos ao C# para autenticação, consulta de dados, preferências, atualizações e operações da janela. `UserProfile`, `MySqlTicketMonitorService` e os demais serviços mantêm as regras de autenticação, visibilidade, polling e notificações. A bandeja do Windows é mantida somente para restaurar ou receber alertas enquanto a janela está oculta.
 
 ## Estrutura do repositório
 
 ```text
-ticket-alert/             Aplicativo WinForms
+ticket-alert/             Host WinForms e serviços C#
+  wwwroot/                Interface HTML, CSS e JavaScript local
 ticket-alert.Tests/       Testes xUnit
 database/schema.sql   Banco, tabelas, índices e relacionamentos
 database/seed.sql     Contas e chamados totalmente fictícios
@@ -41,7 +49,7 @@ ticket-alert.slnx         Solução .NET
 ## Pré-requisitos
 
 - Windows 10 ou superior.
-- .NET 10 SDK.
+- .NET 11 SDK ou superior para compilar e executar a partir do código-fonte. O aplicativo aceita o runtime .NET 11 ou uma versão principal posterior.
 - Microsoft Edge WebView2 Runtime (normalmente instalado junto com o Microsoft Edge).
 - MySQL local (por exemplo, o serviço MySQL do XAMPP/WAMP ou MySQL Server).
 - phpMyAdmin é opcional e serve somente para administrar/importar o banco.
@@ -94,7 +102,7 @@ Mensagens de login indicam se o MySQL está indisponível, se o banco não exist
 
 ## Testes
 
-Os testes cobrem configuração e aliases, validação BCrypt, papéis, visibilidade, status, prioridades, datas, notificações, endpoint de atualização desativado e mensagens de erro. Eles não exigem MySQL.
+Os testes cobrem configuração e aliases, validação BCrypt, papéis, visibilidade, status, prioridades, datas, notificações, endpoint de atualização desativado e mensagens de erro. Eles não exigem MySQL. A propriedade de roll-forward também permite executá-los com runtimes principais posteriores ao .NET 11.
 
 ```powershell
 dotnet test ticket-alert.Tests\ticket-alert.Tests.csproj
@@ -110,7 +118,7 @@ As imagens usam somente nomes e registros de demonstração:
 
 ## Distribuição e atualizações
 
-As definições em `installer/` e o script `scripts/Publish-Release.ps1` permitem gerar EXE e MSI localmente; são necessários Inno Setup 6 e WiX Toolset 6. Os arquivos de saída ficam em `artifacts/`, ignorado pelo Git.
+As definições em `installer/` e o script `scripts/Publish-Release.ps1` permitem gerar EXE e MSI localmente; são necessários Inno Setup 6 e WiX Toolset 6. Os instaladores são publicados self-contained para Windows x64 e incluem o runtime, então os outros PCs não precisam ter o SDK ou o runtime .NET instalados. Os arquivos de saída ficam em `artifacts/`, ignorado pelo Git.
 
 O verificador de atualização automática fica desativado por padrão. Para uma futura distribuição pública, configure `TICKET_ALERT_UPDATE_MANIFEST_URL` com um endpoint HTTPS público que forneça um manifesto compatível com `UpdateManifest`; sem essa variável, a aplicação inicia normalmente e informa que não há endpoint configurado.
 
