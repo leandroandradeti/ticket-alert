@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="IT Support Monitor"
+    Manufacturer="Community"
+    Version="$(var.AppVersion)"
+    UpgradeCode="22895D17-D785-408F-BFFB-2E2EAB11CCEE"
+    Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="Uma versão mais recente do IT Support Monitor já está instalada." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="IT Support Monitor" />
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="IT Support Monitor" Level="1">
+      <ComponentGroupRef Id="ApplicationFiles" />
+      <ComponentRef Id="ApplicationShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <Component Id="ApplicationShortcut" Directory="ProgramMenuFolder">
+      <Shortcut
+        Id="StartMenuShortcut"
+        Name="IT Support Monitor"
+        Target="[INSTALLFOLDER]ticket-alert.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveProgramMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\IT Support Monitor" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="ITSupportMonitor" Type="string" Value="[INSTALLFOLDER]ticket-alert.exe" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder">
+      <Shortcut
+        Id="DesktopShortcut"
+        Name="IT Support Monitor"
+        Target="[INSTALLFOLDER]ticket-alert.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\IT Support Monitor" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)\**" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

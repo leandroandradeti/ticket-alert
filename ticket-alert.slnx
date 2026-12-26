@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ticket-alert/ticket-alert.csproj" />
+  <Project Path="ticket-alert.Tests/ticket-alert.Tests.csproj" />
+</Solution>
