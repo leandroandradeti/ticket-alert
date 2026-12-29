@@ -87,7 +87,7 @@ public sealed class Form1 : Form
         bool Unread,
         string Detail,
         string? Author,
-        string? Preview,
+        string? Summary,
         DateTime CreatedAt);
 
     public Form1(UserProfile? userProfile = null, string? connectionString = null)
@@ -544,8 +544,10 @@ public sealed class Form1 : Form
         foreach (var ticket in tickets)
         {
             var isNew = !_observedTicketStatuses.ContainsKey(ticket.Id);
+            var statusChanged = _observedTicketStatuses.TryGetValue(ticket.Id, out var previousStatus)
+                && previousStatus != ticket.Status;
             _observedTicketStatuses[ticket.Id] = ticket.Status;
-            if (!TicketNotificationPolicy.ShouldNotify(_initialPollCompleted, isNew))
+            if (!TicketNotificationPolicy.ShouldNotify(_initialPollCompleted, isNew, statusChanged))
             {
                 continue;
             }

@@ -49,6 +49,18 @@ public sealed class AppUpdateChecker
             }
             else
             {
+                if (!Uri.TryCreate(_manifestUrl, UriKind.Absolute, out var manifestUri)
+                    || manifestUri.Scheme != Uri.UriSchemeHttps)
+                {
+                    return new UpdateCheckResult
+                    {
+                        HasUpdate = false,
+                        CurrentVersion = _currentVersion,
+                        LatestVersion = _currentVersion,
+                        Message = "O endereço do manifesto de atualização não é seguro."
+                    };
+                }
+
                 using var response = await _httpClient.GetAsync(_manifestUrl, HttpCompletionOption.ResponseHeadersRead);
                 if (!response.IsSuccessStatusCode)
                 {
@@ -89,8 +101,9 @@ public sealed class AppUpdateChecker
                 Message = hasUpdate ? "Uma nova versão está disponível." : "Você já está na versão mais recente."
             };
         }
-        catch
+        catch (Exception exception)
         {
+            AppLog.Write(exception);
             return new UpdateCheckResult
             {
                 HasUpdate = false,

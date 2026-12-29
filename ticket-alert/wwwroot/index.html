@@ -36,7 +36,7 @@
         <div class="eyebrow"><span class="live-dot"></span> CENTRAL DE OPERAÇÕES</div>
         <h1>Suporte em foco.<br><span>Sem perder nenhum chamado.</span></h1>
         <p>Acompanhe prioridades, respostas e atualizações da sua equipe em um só lugar.</p>
-        <div class="intro-foot"><span class="intro-line"></span> Monitoramento seguro e em tempo real</div>
+        <div class="intro-foot"><span class="intro-line"></span> Monitoramento seguro com atualização periódica</div>
       </section>
       <section class="login-card">
         <div class="login-card-heading">
@@ -228,14 +228,14 @@
       <button class="drawer-action" id="drawerMarkAll" type="button">Marcar todas como lidas</button>
     </aside>
 
-    <dialog class="app-dialog ticket-dialog" id="ticketDialog">
-      <div class="dialog-header"><div><span class="dialog-eyebrow">DETALHES DO CHAMADO</span><h2 id="ticketDialogTitle">Chamado</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Fechar">×</button></div>
+    <dialog class="app-dialog ticket-dialog" id="ticketDialog" aria-labelledby="ticketDialogTitle">
+      <div class="dialog-header"><div><span class="dialog-eyebrow">DETALHES DO CHAMADO</span><h2 id="ticketDialogTitle">Chamado</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Fechar detalhes">×</button></div>
       <div id="ticketDialogBody"></div>
       <div class="dialog-footer"><button class="button button-secondary" type="button" data-close-dialog>Fechar</button></div>
     </dialog>
 
-    <dialog class="app-dialog settings-dialog" id="settingsDialog">
-      <div class="dialog-header"><div><span class="dialog-eyebrow">PREFERÊNCIAS DO APLICATIVO</span><h2>Configurações</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Fechar">×</button></div>
+    <dialog class="app-dialog settings-dialog" id="settingsDialog" aria-labelledby="settingsDialogTitle">
+      <div class="dialog-header"><div><span class="dialog-eyebrow">PREFERÊNCIAS DO APLICATIVO</span><h2 id="settingsDialogTitle">Configurações</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog aria-label="Fechar configurações">×</button></div>
       <section class="settings-block"><div><h3>Experiência</h3><p>Personalize a aparência do monitor.</p></div><button class="button button-secondary" id="settingsThemeButton" type="button">Alternar tema</button></section>
       <section class="settings-block"><div><h3>Inicialização</h3><p>Abra o monitor ao entrar no Windows.</p></div><label class="switch"><input id="startupToggle" type="checkbox"><span></span></label></section>
       <section class="settings-block update-block"><div><h3>Atualizações</h3><p id="updateStatus">Versão atual <span id="settingsVersion">—</span></p></div><button class="button button-secondary" id="checkUpdates" type="button">Verificar</button></section>

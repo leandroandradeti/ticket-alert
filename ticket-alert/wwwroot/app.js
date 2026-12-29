@@ -182,7 +182,7 @@
       <button class="drawer-item ${event.unread ? "unread" : ""}" type="button" data-ticket-key="${Number(event.ticketKey)}">
         <span class="activity-meta"><span>${event.type === "reply" ? "Nova resposta" : "Mudança no chamado"}</span><span>${escapeHtml(event.age)}</span></span>
         <strong>#${Number(event.ticketKey)} · ${escapeHtml(event.title)}</strong>
-        <p>${escapeHtml(event.preview || event.detail || event.to || "Uma atualização requer sua atenção.")}</p>
+        <p>${escapeHtml(event.summary || event.detail || event.to || "Uma atualização requer sua atenção.")}</p>
       </button>`).join("");
     elements.notificationEmpty.classList.toggle("hidden", events.length > 0);
     elements.notificationList.classList.toggle("hidden", events.length === 0);
@@ -310,6 +310,19 @@
     renderActivity();
     renderMonitor();
     request("read-all").catch(error => showToast(error.message, "error"));
+  }
+
+  async function refreshDashboard(button) {
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await request("refresh");
+      showToast("Chamados atualizados.", "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function openNotificationDrawer() {
@@ -495,12 +508,8 @@
     elements.togglePassword.setAttribute("aria-label", visible ? "Ocultar senha" : "Mostrar senha");
   });
 
-  document.getElementById("refreshButton").addEventListener("click", () => {
-    request("refresh").catch(error => showToast(error.message, "error"));
-  });
-  document.getElementById("monitorRefreshButton").addEventListener("click", () => {
-    request("refresh").catch(error => showToast(error.message, "error"));
-  });
+  document.getElementById("refreshButton").addEventListener("click", event => refreshDashboard(event.currentTarget));
+  document.getElementById("monitorRefreshButton").addEventListener("click", event => refreshDashboard(event.currentTarget));
   document.getElementById("monitorDashboardButton").addEventListener("click", openDashboard);
   document.getElementById("returnToMonitorButton").addEventListener("click", returnToMonitor);
   document.getElementById("monitorFilters").addEventListener("click", event => {
@@ -518,9 +527,7 @@
   document.getElementById("monitorMinimizeButton").addEventListener("click", () => {
     request("window-minimize").catch(error => showToast(error.message, "error"));
   });
-  document.getElementById("emptyRefreshButton").addEventListener("click", () => {
-    request("refresh").catch(error => showToast(error.message, "error"));
-  });
+  document.getElementById("emptyRefreshButton").addEventListener("click", event => refreshDashboard(event.currentTarget));
   elements.searchInput.addEventListener("input", () => {
     state.search = elements.searchInput.value;
     elements.clearSearch.hidden = !state.search;

@@ -48,7 +48,7 @@ public sealed class MySqlTicketMonitorService : ITicketMonitorSource
             var operatorId = reader.IsDBNull(reader.GetOrdinal("operador_id")) ? 0 : reader.GetInt32("operador_id");
             var openedById = reader.IsDBNull(reader.GetOrdinal("solicitante_id")) ? 0 : reader.GetInt32("solicitante_id");
             var responsibleId = reader.IsDBNull(reader.GetOrdinal("responsavel_id")) ? 0 : reader.GetInt32("responsavel_id");
-            var openedAt = ReadDateTime(reader, "data_abertura") ?? DateTime.Now;
+            var openedAt = ReadDateTime(reader, "data_abertura") ?? DateTime.MinValue;
             var closedAt = ReadDateTime(reader, "data_fechamento");
 
             items.Add(new TicketItem(
@@ -112,7 +112,7 @@ public sealed class MySqlTicketMonitorService : ITicketMonitorSource
                 reader.GetString("titulo"),
                 reader.GetString("autor"),
                 reader.GetString("comentario"),
-                ReadDateTime(reader, "data_criacao") ?? DateTime.Now));
+                ReadDateTime(reader, "data_criacao") ?? DateTime.MinValue));
         }
 
         return comments;

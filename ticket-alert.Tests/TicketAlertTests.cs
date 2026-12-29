@@ -19,7 +19,7 @@ public class TicketAlertTests
             """;
         var service = new TicketMonitorService(
             new HttpClient(new StubHttpMessageHandler(payload)),
-            "https://example.test/api/tickets");
+            "https://api.tickets.local.test/api/tickets");
 
         var tickets = await service.PollAsync();
 
@@ -83,8 +83,8 @@ public class TicketAlertTests
     [Fact]
     public void UserProfile_ResolvesAdministratorAndCommonRoles()
     {
-        var admin = UserProfile.CreateFromDatabaseRecord(1, "admin", "Administrador Demo", "admin");
-        var common = UserProfile.CreateFromDatabaseRecord(2, "usuario", "Usuário Demo", "user");
+        var admin = UserProfile.CreateFromDatabaseRecord(1, "admin", "Administrador Principal", "admin");
+        var common = UserProfile.CreateFromDatabaseRecord(2, "usuario", "Usuário Operacional", "user");
 
         Assert.NotNull(admin);
         Assert.Equal(UserRole.Admin, admin!.Role);
@@ -96,7 +96,7 @@ public class TicketAlertTests
     [Fact]
     public void UserProfile_VerifiesBCryptAndDoesNotAcceptPlainText()
     {
-        const string password = "Demo!Pass123";
+        const string password = "Initial!Pass123";
         var hash = BCrypt.Net.BCrypt.HashPassword(password, 10);
 
         Assert.True(UserProfile.IsPasswordValid(password, hash));
@@ -107,7 +107,7 @@ public class TicketAlertTests
     }
 
     [Fact]
-    public void UserProfile_DemoSeedHashesMatchDocumentedPasswords()
+    public void UserProfile_SeedHashesMatchDocumentedPasswords()
     {
         Assert.True(UserProfile.IsPasswordValid(
             "admin",
@@ -162,7 +162,7 @@ public class TicketAlertTests
     [InlineData("Resolvido", TicketStatus.Resolved)]
     [InlineData("Fechado", TicketStatus.Closed)]
     [InlineData("desconhecido", TicketStatus.Unknown)]
-    public void MySqlTicketMonitorService_MapsDemoStatuses(string status, TicketStatus expected)
+    public void MySqlTicketMonitorService_MapsStatuses(string status, TicketStatus expected)
     {
         Assert.Equal(expected, MySqlTicketMonitorService.ParseStatus(status));
     }
@@ -240,6 +240,20 @@ public class TicketAlertTests
     }
 
     [Theory]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, false, false, false)]
+    public void TicketNotificationPolicy_NotifiesNewTicketsAndStatusChanges(
+        bool initialPollCompleted,
+        bool isNew,
+        bool statusChanged,
+        bool expected)
+    {
+        Assert.Equal(expected, TicketNotificationPolicy.ShouldNotify(initialPollCompleted, isNew, statusChanged));
+    }
+
+    [Theory]
     [InlineData(UiThemeMode.Light, UiThemeMode.Dark)]
     [InlineData(UiThemeMode.Dark, UiThemeMode.Hyper)]
     [InlineData(UiThemeMode.Hyper, UiThemeMode.Light)]
@@ -279,6 +293,17 @@ public class TicketAlertTests
 
         Assert.False(result.HasUpdate);
         Assert.Contains("não estão configuradas", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AppUpdateChecker_RejectsInsecureManifestUrl()
+    {
+        var checker = new AppUpdateChecker("http://updates.example.test/manifest.json", "1.0.0");
+
+        var result = await checker.CheckAsync();
+
+        Assert.False(result.HasUpdate);
+        Assert.Contains("não é seguro", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

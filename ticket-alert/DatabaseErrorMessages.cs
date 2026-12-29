@@ -5,10 +5,10 @@ public static class DatabaseErrorMessages
     public static string Describe(Exception exception)
     {
         return exception is MySqlConnector.MySqlException mysqlException
-            ? Describe(mysqlException.Number, mysqlException.Message)
+            ? Describe(mysqlException.Number)
             : exception is InvalidOperationException
                 ? exception.Message
-                : $"Não foi possível acessar o MySQL local. Verifique a configuração e tente novamente. ({exception.Message})";
+                : "Não foi possível acessar o MySQL local. Verifique o serviço e as configurações.";
     }
 
     public static string Describe(int errorNumber, string? detail = null)
